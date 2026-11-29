@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any, AsyncIterator, Dict, Literal, Optional
 
 from ..error import Result
-from ..transport import Transport
+from ..transport import Transport, seg
 from ..types.company import Company, CompanyCreateParams, CompanyUpdateParams
+from ..types.invoice import NfeSettings, NfeSettingsUpdateParams
 
 
 def _query(limit: Optional[int], cursor: Optional[str]) -> Dict[str, Any]:
@@ -43,3 +44,26 @@ class Companies:
 
     async def remove(self, company_id: str) -> Result[None]:
         return await self._t.request("DELETE", f"/companies/{company_id}")
+
+    async def get_nfe_settings(
+        self, company_id: str, *, check: Optional[Literal["sefaz"]] = None
+    ) -> Result[NfeSettings]:
+        """NF-e / NFC-e settings of the company and ``missing``, what it still lacks to issue.
+
+        ``check="sefaz"`` asks the SEFAZ "Consulta Cadastro" now to fill ``readiness``.
+        """
+        return await self._t.request(
+            "GET", f"/companies/{seg(company_id)}/nfe-settings", query={"check": check}
+        )
+
+    async def update_nfe_settings(
+        self, company_id: str, params: NfeSettingsUpdateParams
+    ) -> Result[NfeSettings]:
+        """Set the NF-e settings (state registration, series, CSOSN, ``pCredSN``...).
+
+        Fields left out take their defaults. The saved IE is checked at the SEFAZ: a refusal comes as
+        ``registrationWarning``, never as an error.
+        """
+        return await self._t.request(
+            "PUT", f"/companies/{seg(company_id)}/nfe-settings", json=params
+        )

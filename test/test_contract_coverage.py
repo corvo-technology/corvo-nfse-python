@@ -29,6 +29,24 @@ INVOICE: Dict[str, Any] = {
     "competenceDate": "2026-11-24",
 }
 
+NFE: Dict[str, Any] = {
+    "type": "nfe",
+    "companyId": "c_1",
+    "recipient": {"taxId": "11222333000181", "name": "Cliente", "indIeDest": 9},
+    "items": [
+        {
+            "code": "1",
+            "description": "Produto",
+            "ncm": "61091000",
+            "cfop": "5102",
+            "unit": "UN",
+            "quantity": 1,
+            "unitPrice": 10,
+        }
+    ],
+    "payments": [{"tPag": "01", "amount": 10}],
+}
+
 # operationId -> (call, path parameter values used by the call)
 CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
     "billing_getPlan": (lambda c: c.billing.plan(), {}),
@@ -71,7 +89,10 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
         lambda c: c.invoice_package.summary("c_1", "2026-10"),
         {"companyId": "c_1"},
     ),
-    "serviceFavorites_list": (lambda c: c.service_favorites.list("c_1"), {"companyId": "c_1"}),
+    "serviceFavorites_list": (
+        lambda c: c.service_favorites.list("c_1", kind="product"),
+        {"companyId": "c_1"},
+    ),
     "serviceFavorites_create": (
         lambda c: c.service_favorites.create(
             "c_1", {"label": "x", "description": "y", "serviceCode": "010101"}
@@ -209,6 +230,8 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
             to="2026-11-30",
             externalId="e",
             customerTaxId="52998224725",
+            type="all",
+            origin="api",
             limit=1,
             cursor="x",
         ),
@@ -229,7 +252,7 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
         {"id": "inv_1"},
     ),
     "invoices_listEvents": (lambda c: c.invoices.events("inv_1", limit=1), {"id": "inv_1"}),
-    "invoices_downloadPdf": (lambda c: c.invoices.pdf("inv_1"), {"id": "inv_1"}),
+    "invoices_downloadPdf": (lambda c: c.invoices.pdf("inv_1", layout="a4"), {"id": "inv_1"}),
     "invoices_substitute": (
         lambda c: c.invoices.substitute("inv_1", {"description": "x" * 15}, idempotency_key="k1"),
         {"id": "inv_1"},
@@ -242,8 +265,66 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
         lambda c: c.invoices.review({"action": "retry", "invoiceIds": ["a"]}),
         {},
     ),
+    "invoices_getByExternalId": (
+        lambda c: c.invoices.get_by_external_id("order-42"),
+        {"externalId": "order-42"},
+    ),
+    "invoices_validate": (lambda c: c.invoices.validate(NFE, include_xml=True), {}),
+    "invoices_resubmit": (lambda c: c.invoices.resubmit("inv_1", NFE), {"id": "inv_1"}),
+    "invoices_discard": (lambda c: c.invoices.discard("inv_1"), {"id": "inv_1"}),
+    "invoices_sync": (lambda c: c.invoices.sync("inv_1"), {"id": "inv_1"}),
+    "invoices_correct": (
+        lambda c: c.invoices.correct("inv_1", {"correction": "x" * 20}),
+        {"id": "inv_1"},
+    ),
+    "invoices_createInutilization": (
+        lambda c: c.invoices.create_inutilization(
+            {
+                "type": "nfe",
+                "companyId": "c_1",
+                "series": 1,
+                "start": 10,
+                "end": 12,
+                "justification": "x" * 20,
+            },
+            idempotency_key="k1",
+        ),
+        {},
+    ),
+    "invoices_listInutilizations": (
+        lambda c: c.invoices.list_inutilizations(
+            "nfe", companyId="c_1", status="pending", limit=1, cursor="x"
+        ),
+        {},
+    ),
+    "invoices_numberGaps": (lambda c: c.invoices.number_gaps("nfce", companyId="c_1"), {}),
+    "companies_getNfeSettings": (lambda c: c.companies.get_nfe_settings("c_1"), {"id": "c_1"}),
+    "companies_updateNfeSettings": (
+        lambda c: c.companies.update_nfe_settings("c_1", {"defaultSeries": 1}),
+        {"id": "c_1"},
+    ),
+    "dpsSequence_check": (lambda c: c.dps_sequence.check("c_1"), {"id": "c_1"}),
+    "dpsSequence_confirm": (
+        lambda c: c.dps_sequence.confirm("c_1", {"lastNumber": 10}),
+        {"id": "c_1"},
+    ),
+    "integrationOperations_listPending": (
+        lambda c: c.integration_operations.list_pending(environment="test", limit=5),
+        {},
+    ),
+    "integrationOperations_get": (lambda c: c.integration_operations.get("o_1"), {"id": "o_1"}),
+    "integrationOperations_resolve": (
+        lambda c: c.integration_operations.resolve("o_1", {"sendEmail": True}),
+        {"id": "o_1"},
+    ),
+    "integrationOperations_ignore": (
+        lambda c: c.integration_operations.ignore("o_1", {"reason": "teste"}),
+        {"id": "o_1"},
+    ),
     "schedules_list": (
-        lambda c: c.schedules.list(status="active", company_id="c_1", limit=1, cursor="0"),
+        lambda c: c.schedules.list(
+            status="active", company_id="c_1", type="nfe", limit=1, cursor="0"
+        ),
         {},
     ),
     "schedules_get": (lambda c: c.schedules.get("s_1"), {"id": "s_1"}),
@@ -254,7 +335,10 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
     "schedules_cancel": (lambda c: c.schedules.cancel("s_1"), {"id": "s_1"}),
     "schedules_pause": (lambda c: c.schedules.pause("s_1"), {"id": "s_1"}),
     "schedules_resume": (lambda c: c.schedules.resume("s_1"), {"id": "s_1"}),
-    "schedules_listRuns": (lambda c: c.schedules.list_runs("s_1", limit=1), {"id": "s_1"}),
+    "schedules_listRuns": (
+        lambda c: c.schedules.list_runs("s_1", type="nfe", limit=1),
+        {"id": "s_1"},
+    ),
     "webhooks_list": (lambda c: c.webhooks.list(limit=1), {}),
     "webhooks_create": (
         lambda c: c.webhooks.create(
@@ -265,7 +349,15 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
     "webhooks_delete": (lambda c: c.webhooks.remove("w_1"), {"id": "w_1"}),
     "webhooks_test": (lambda c: c.webhooks.test("w_1"), {"id": "w_1"}),
     "webhookDeliveries_list": (
-        lambda c: c.webhooks.deliveries.list(hours=2, environment="test", limit=1),
+        lambda c: c.webhooks.deliveries.list(
+            hours=2,
+            environment="test",
+            invoice_id="i_1",
+            document_id="d_1",
+            event_type="nfe.document.authorized",
+            status="failed",
+            limit=1,
+        ),
         {},
     ),
     "webhookDeliveries_retry": (lambda c: c.webhooks.deliveries.retry("d_1"), {"id": "d_1"}),
@@ -303,8 +395,15 @@ OPERATIONS = _operations()
 
 
 def test_contract_is_the_expected_version() -> None:
-    assert SPEC["info"]["version"] == "0.3.0"
-    assert len(OPERATIONS) == 94
+    assert SPEC["info"]["version"] == "0.4.0"
+    assert len(OPERATIONS) == 111
+
+
+def test_webhook_events_match_the_contract() -> None:
+    from corvo_nfse import WEBHOOK_EVENTS
+
+    assert set(WEBHOOK_EVENTS) == set(SPEC["components"]["schemas"]["WebhookEventType"]["enum"])
+    assert len(WEBHOOK_EVENTS) == len(set(WEBHOOK_EVENTS))
 
 
 def test_every_operation_has_a_case_and_no_case_is_stale() -> None:

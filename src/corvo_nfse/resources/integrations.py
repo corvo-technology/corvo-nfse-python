@@ -5,7 +5,7 @@ A connection and its operations belong to the key's environment (``test`` or ``l
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from ..error import Result
 from ..transport import Transport, seg
@@ -17,6 +17,10 @@ from ..types.customer import (
     IntegrationCredentialsUpdateParams,
     IntegrationEvent,
     IntegrationOperation,
+    IntegrationOperationDetail,
+    IntegrationOperationIgnoreParams,
+    IntegrationOperationResolved,
+    IntegrationOperationResolveParams,
     IntegrationOperationRetry,
     IntegrationProvider,
     IntegrationRule,
@@ -115,6 +119,37 @@ class IntegrationConnections:
 class IntegrationOperations:
     def __init__(self, transport: Transport) -> None:
         self._t = transport
+
+    async def list_pending(
+        self,
+        *,
+        environment: Optional[Literal["test", "live"]] = None,
+        limit: Optional[int] = None,
+    ) -> Result[List[IntegrationOperation]]:
+        """Sales of every connection that wait for you (no invoice yet), newest first."""
+        return await self._t.request(
+            "GET", "/integrations/operations", query={"environment": environment, "limit": limit}
+        )
+
+    async def get(self, operation_id: str) -> Result[IntegrationOperationDetail]:
+        """One sale with what is needed to complete it."""
+        return await self._t.request("GET", f"/integrations/operations/{seg(operation_id)}")
+
+    async def resolve(
+        self, operation_id: str, params: IntegrationOperationResolveParams
+    ) -> Result[IntegrationOperationResolved]:
+        """Complete the data of a sale that waits for you and issue its invoice. Safe to repeat."""
+        return await self._t.request(
+            "POST", f"/integrations/operations/{seg(operation_id)}/resolve", json=params
+        )
+
+    async def ignore(
+        self, operation_id: str, params: IntegrationOperationIgnoreParams
+    ) -> Result[IntegrationOperation]:
+        """Mark a sale as one that needs no invoice; ``reason`` is kept in the audit trail."""
+        return await self._t.request(
+            "POST", f"/integrations/operations/{seg(operation_id)}/ignore", json=params
+        )
 
     async def complete_customer(
         self, operation_id: str, params: IntegrationCompleteCustomerParams

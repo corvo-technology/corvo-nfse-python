@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
-
 from . import models
 
 SavedCustomer = models.SavedCustomer
@@ -20,12 +18,7 @@ ImportRow = models.ImportRow
 ImportCounters = models.ImportCounters
 
 
-class ImportEmitParams(TypedDict, total=False):
-    """Optional body of ``imports.emit``; the contract documents no body schema."""
-
-    # E-mail each issued invoice to its customer.
-    sendEmail: bool
-
+ImportEmitParams = models.EmitImport
 
 ImportRowUpdateParams = models.UpdateImportRow
 
@@ -41,3 +34,7 @@ IntegrationEvent = models.IntegrationEvent
 IntegrationOperation = models.IntegrationOperation
 IntegrationOperationRetry = models.IntegrationOperationRetry
 IntegrationCompleteCustomerParams = models.CompleteCustomer
+IntegrationOperationDetail = models.IntegrationOperationDetail
+IntegrationOperationResolved = models.IntegrationOperationResolved
+IntegrationOperationResolveParams = models.ResolveOperation
+IntegrationOperationIgnoreParams = models.IgnoreOperation

@@ -1,4 +1,4 @@
-"""Wire models for the Corvo public API, generated from ``spec/openapi.json`` (contract 0.3.0).
+"""Wire models for the Corvo public API, generated from ``spec/openapi.json`` (contract 0.4.0).
 
 Do not edit by hand: run ``python scripts/gen_models.py``. Field names are the wire names
 (camelCase, except billing, schedules and imports, which the API answers in snake_case).
@@ -62,6 +62,10 @@ class ApiError(_ApiErrorRequired, total=False):
     requestId: str
     # Present (true) on 503: the request can be repeated.
     retryable: bool
+    # Only on NF-e errors: who has to act. `validation`: fix the fields in `details`.
+    # `configuration`: complete the company or wait for the release. `communication`: the SEFAZ
+    # did not answer; Corvo retries or checks by itself.
+    type: Literal["communication", "validation", "configuration"]
 
 
 class Applicability(TypedDict):
@@ -152,6 +156,61 @@ class CalculatedTaxes(TypedDict, total=False):
     iss: TaxAmount
 
 
+class _CalculateItemRequired(TypedDict):
+    # NCM, 8 digits.
+    ncm: str
+    # CFOP, 4 digits.
+    cfop: str
+    # Up to 4 decimals.
+    quantity: float
+    # Up to 10 decimals.
+    unitPrice: float
+
+
+class CalculateItem(_CalculateItemRequired, total=False):
+    cest: Optional[str]
+    code: str
+    description: str
+    # Up to 2 decimals.
+    discount: float
+    # Up to 2 decimals.
+    freight: float
+    # GTIN, or leave out for "SEM GTIN".
+    gtin: Optional[str]
+    # Up to 2 decimals.
+    insurance: float
+    # Origin of the goods (`orig`). Same as `tax.origin`, which wins when both are sent; left out,
+    # the one of the company settings.
+    origin: float
+    # Up to 2 decimals.
+    other: float
+    # Left out, the Simples defaults of the company apply (ICMSSN102, PIS/COFINS CST 49).
+    tax: NfeItemTax
+    unit: str
+    # Approximate value of the taxes of the item (Lei 12.741/2012), up to 2 decimals. Left out,
+    # Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins.
+    vTotTrib: float
+
+
+class CalculateRecipient(TypedDict, total=False):
+    # Ignored by the preview.
+    address: Dict[str, Any]
+    # Ignored by the preview.
+    email: Optional[str]
+    # Whether the recipient pays ICMS: 1 contributor, 2 exempt, 9 non-contributor. With CSOSN 101
+    # and 9 the answer warns `CSOSN_101_NON_CONTRIBUTOR`.
+    indIeDest: Literal[1, 2, 9]
+    # Ignored by the preview.
+    name: str
+    # UF of the recipient. Accepted so the same body as the emission works; the approximate taxes
+    # use the UF of the issuer.
+    state: str
+    # Ignored by the preview.
+    stateRegistration: Optional[str]
+    # Ignored by the preview.
+    taxId: str
+
+
 class CalculationMetadata(TypedDict):
     source: Literal["none", "legacy", "rtc", "legacy+rtc"]
     calculatorVersion: Optional[str]
@@ -178,6 +237,12 @@ class CancelInvoice(_CancelInvoiceRequired, total=False):
     # Required (15–255 characters) to cancel an authorized NFS-e or an invoice being issued
     # (processing); optional for a queued invoice.
     description: str
+
+
+class CancelNfe(TypedDict):
+    # Why the NF-e is cancelled: 15 to 255 characters (`JUSTIFICATION_LENGTH`). Printable Latin-1
+    # only.
+    justification: str
 
 
 class Certificate(TypedDict):
@@ -211,6 +276,25 @@ class Classification(TypedDict):
     justification: str
 
 
+class CnpjProfileCnae(TypedDict):
+    """Main activity (CNAE, 7 digits)."""
+
+    code: str
+    description: str
+
+
+class CnpjProfileSecondaryCnaesItem(TypedDict):
+    code: str
+    description: str
+
+
+class CnpjProfileSuggestedServiceCode(TypedDict):
+    """Default service code (cTribNac) that fits the main activity. Only a suggestion: confirm it before using it. Null when no code is a sure match."""
+
+    code: str
+    description: str
+
+
 class CnpjProfile(TypedDict):
     """Empty text means the registry did not say."""
 
@@ -224,6 +308,12 @@ class CnpjProfile(TypedDict):
     # False when the registry says the CNPJ is not active.
     active: bool
     situation: str
+    # Main activity (CNAE, 7 digits).
+    cnae: Optional[CnpjProfileCnae]
+    secondaryCnaes: List[CnpjProfileSecondaryCnaesItem]
+    # Default service code (cTribNac) that fits the main activity. Only a suggestion: confirm it
+    # before using it. Null when no code is a sure match.
+    suggestedServiceCode: Optional[CnpjProfileSuggestedServiceCode]
 
 
 class _CompanyRequired(TypedDict):
@@ -285,6 +375,12 @@ class _CompleteCustomerRequired(TypedDict):
 class CompleteCustomer(_CompleteCustomerRequired, total=False):
     email: str
     name: str
+
+
+class ConfirmDpsNumbering(TypedDict, total=False):
+    # Optional. The last DPS number already used: the next note takes the following one. Omit it
+    # to keep the numbering as it is.
+    lastNumber: int
 
 
 class _CreateCompanyRequired(TypedDict):
@@ -376,17 +472,36 @@ class CreateInvoiceBatch(TypedDict):
 
 
 class _CreateServiceFavoriteRequired(TypedDict):
-    label: str
+    # Service description, or the product name (up to 120 characters).
     description: str
-    # cTribNac, 6 digits.
-    serviceCode: str
 
 
 class CreateServiceFavorite(_CreateServiceFavoriteRequired, total=False):
-    # Default amount in cents.
-    amountCents: Optional[float]
-    # Place of service (7 digits).
+    # Service: default amount in cents.
+    amountCents: Optional[int]
+    # Product: CEST, 7 digits.
+    cest: Optional[str]
+    cfop: Optional[str]
+    # Product: your own product code.
+    code: str
+    # Product: CSOSN. Leave out to follow the company.
+    csosn: Optional[Literal["102", "101", "400", "500"]]
+    # Product: barcode, 8 to 14 digits.
+    gtin: Optional[str]
+    # A `service` (fills the NFS-e) or a `product` (fills the NF-e and NFC-e items).
+    kind: Literal["service", "product"]
+    # Short name. Required for a service; a product uses its description.
+    label: str
+    # Service: place of service (7 digits).
     municipalityCode: Optional[str]
+    # Product: NCM, 8 digits. Required for a product.
+    ncm: str
+    origin: Optional[float]
+    # cTribNac, 6 digits. Required for a service.
+    serviceCode: str
+    unit: Optional[str]
+    # Product: price of one unit, in reais. Required for a product.
+    unitPrice: float
 
 
 class _CreateServiceTaxProfileRequired(TypedDict):
@@ -419,7 +534,7 @@ class CreateWebhookConfig(TypedDict):
     # HTTPS (or HTTP) address that receives the events.
     url: str
     # Events this endpoint receives.
-    events: List[Literal["nfse.invoice.authorized", "nfse.invoice.rejected", "nfse.invoice.failed", "nfse.invoice.reconciliation_required", "nfse.invoice.manual_review", "nfse.invoice.documents_ready", "nfse.invoice.email_sent", "nfse.invoice.email_failed", "nfse.invoice.fiscal_discrepancy", "nfse.invoice.cancelled", "nfse.invoice.cancellation_rejected", "nfse.invoice.taker_rejected"]]
+    events: List[Literal["nfse.invoice.authorized", "nfse.invoice.rejected", "nfse.invoice.failed", "nfse.invoice.reconciliation_required", "nfse.invoice.manual_review", "nfse.invoice.documents_ready", "nfse.invoice.email_sent", "nfse.invoice.email_failed", "nfse.invoice.fiscal_discrepancy", "nfse.invoice.cancelled", "nfse.invoice.cancellation_rejected", "nfse.invoice.taker_rejected", "nfe.document.authorized", "nfe.document.rejected", "nfe.document.denied", "nfe.document.failed", "nfe.document.reconciliation_required", "nfe.document.manual_review", "nfe.document.documents_ready", "nfe.document.email_sent", "nfe.document.email_failed", "nfe.document.cancelled", "nfe.document.cancellation_rejected", "nfe.document.corrected", "nfe.inutilization.completed", "nfe.inutilization.rejected", "nfce.document.authorized", "nfce.document.rejected", "nfce.document.denied", "nfce.document.failed", "nfce.document.reconciliation_required", "nfce.document.manual_review", "nfce.document.documents_ready", "nfce.document.email_sent", "nfce.document.email_failed", "nfce.document.cancelled", "nfce.document.cancellation_rejected", "nfce.inutilization.completed", "nfce.inutilization.rejected", "nfce.contingency.deadline_near", "nfe.contingency.entered", "nfe.contingency.exited"]]
 
 
 class CreditBalance(TypedDict):
@@ -453,32 +568,35 @@ class CreditTransaction(_CreditTransactionRequired, total=False):
 
 
 class CursorPagination(TypedDict):
-    limit: float
+    limit: int
     hasMore: bool
     nextCursor: Optional[str]
 
 
-class CustomerAddress(TypedDict, total=False):
-    city: str
-    country: str
-    # Incidence municipality (7 digits, IBGE code), when known.
-    municipalityCode: str
-    state: str
+class _CustomerAddressRequired(TypedDict):
     street: str
+    number: str
+    district: str
+    # CEP, 8 digits.
     zip: str
+    # IBGE city code, 7 digits.
+    cityCode: str
+    city: str
+    state: str
+
+
+class CustomerAddress(_CustomerAddressRequired, total=False):
+    complement: Optional[str]
 
 
 class _CustomerSnapshotRequired(TypedDict):
     name: str
 
 
-class _CustomerSnapshotAddressRequired(TypedDict):
+class CustomerSnapshotAddress(TypedDict, total=False):
     city: str
-    state: str
-
-
-class CustomerSnapshotAddress(_CustomerSnapshotAddressRequired, total=False):
     country: str
+    state: str
 
 
 class CustomerSnapshot(_CustomerSnapshotRequired, total=False):
@@ -494,6 +612,19 @@ class Deleted(TypedDict):
     deleted: Literal[True]
 
 
+class DpsNumberingCheck(TypedDict):
+    series: str
+    # The number the next note would take.
+    nextNumber: int
+    # Numbers, from `nextNumber` on, that the government already has.
+    usedNumbers: List[int]
+    # First number that is free for sure.
+    suggestedNext: int
+    # True when every number asked was used, so more may be used after `suggestedNext`.
+    moreMayBeUsed: bool
+    checkedAt: Optional[str]
+
+
 class DpsSequence(TypedDict):
     series: str
     # The last DPS number used (0 when none yet).
@@ -502,6 +633,11 @@ class DpsSequence(TypedDict):
 
 class EmailOptions(TypedDict, total=False):
     send: bool
+
+
+class EmitImport(TypedDict, total=False):
+    # Email each issued invoice to the customer. Only rows that have a customer email are sent.
+    sendEmail: bool
 
 
 class _FiscalProfileRequired(TypedDict):
@@ -566,6 +702,10 @@ class Health(TypedDict):
     timestamp: str
     # Seconds since the process started.
     uptime: float
+
+
+class IgnoreOperation(TypedDict):
+    reason: str
 
 
 class ImportCounters(TypedDict):
@@ -647,15 +787,31 @@ class IntegrationEvent(TypedDict):
     createdAt: str
 
 
-class IntegrationOperationCustomer(TypedDict):
+class _IntegrationOperationCustomerRequired(TypedDict):
     name: Optional[str]
     email: Optional[str]
     taxId: Optional[str]
     taxIdMasked: bool
 
 
+class IntegrationOperationCustomerAddress(TypedDict, total=False):
+    city: str
+    country: str
+    municipalityCode: str
+    state: str
+    street: str
+    zip: str
+
+
+class IntegrationOperationCustomer(_IntegrationOperationCustomerRequired, total=False):
+    address: IntegrationOperationCustomerAddress
+
+
 class IntegrationOperation(TypedDict):
     id: str
+    connectionId: str
+    provider: str
+    environment: Literal["test", "live"]
     operationKey: str
     commercialState: Literal["pending", "paid", "refunded", "disputed", "canceled"]
     fiscalStatus: Literal["none", "blocked", "needs_attention", "submitted"]
@@ -669,6 +825,39 @@ class IntegrationOperation(TypedDict):
     invoiceId: Optional[str]
     createdAt: str
     updatedAt: str
+
+
+class IntegrationOperationDetailService(TypedDict):
+    code: Optional[str]
+    description: Optional[str]
+
+
+class IntegrationOperationDetail(TypedDict):
+    id: str
+    connectionId: str
+    provider: str
+    environment: Literal["test", "live"]
+    operationKey: str
+    commercialState: Literal["pending", "paid", "refunded", "disputed", "canceled"]
+    fiscalStatus: Literal["none", "blocked", "needs_attention", "submitted"]
+    blockReason: Optional[str]
+    amountCents: int
+    currency: str
+    customer: Optional[Dict[str, Any]]
+    paidAt: Optional[str]
+    invoiceId: Optional[str]
+    createdAt: str
+    updatedAt: str
+    service: IntegrationOperationDetailService
+    # What the last attempt said, when it was refused.
+    lastError: Optional[str]
+    # Whether the invoice would be e-mailed to the customer.
+    sendEmail: bool
+
+
+class IntegrationOperationResolved(TypedDict):
+    outcome: IntegrationOperationRetry
+    operation: IntegrationOperation
 
 
 class _IntegrationOperationRetryRequired(TypedDict):
@@ -687,8 +876,11 @@ class _IntegrationProviderCredentialFieldsItemRequired(TypedDict):
 
 
 class IntegrationProviderCredentialFieldsItem(_IntegrationProviderCredentialFieldsItemRequired, total=False):
+    afterUrl: bool
     generate: bool
     inWebhookUrl: bool
+    optional: bool
+    options: List[str]
     revealOnce: bool
 
 
@@ -697,13 +889,17 @@ class IntegrationProviderWebhookInstructions(TypedDict):
     en: str
 
 
-class IntegrationProvider(TypedDict):
+class _IntegrationProviderRequired(TypedDict):
     id: str
     name: str
     version: str
     credentialFields: List[IntegrationProviderCredentialFieldsItem]
     webhookInstructions: IntegrationProviderWebhookInstructions
     supportedFlows: List[str]
+
+
+class IntegrationProvider(_IntegrationProviderRequired, total=False):
+    webhookEvents: List[str]
 
 
 class IntegrationRule(TypedDict):
@@ -728,6 +924,8 @@ class IntegrationRuleInput(_IntegrationRuleInputRequired, total=False):
 
 
 class _InvoiceRequired(TypedDict):
+    # The kind of note. Always `nfse` here; NF-e and NFC-e answer `nfe` and `nfce`.
+    type: Literal["nfse"]
     id: str
     companyId: str
     tenantId: str
@@ -964,7 +1162,7 @@ class InvoiceOptions(TypedDict, total=False):
     type: Literal["IMMEDIATE", "SCHEDULE", "RECURRING"]
 
 
-InvoiceOverview = TypedDict("InvoiceOverview", {"counts": "OverviewCounts", "dailyActivity": "List[OverviewDay]", "from": "str", "period": "Literal[\"7d\", \"30d\"]", "recentInvoices": "List[Invoice]", "timezone": "str", "to": "str"}, total=True)
+InvoiceOverview = TypedDict("InvoiceOverview", {"counts": "OverviewCounts", "dailyActivity": "List[OverviewDay]", "from": "str", "period": "Literal[\"7d\", \"30d\"]", "recentInvoices": "List[Union[Invoice, OverviewNfeItem]]", "timezone": "str", "to": "str"}, total=True)
 
 class InvoiceReviewResultResultsItemVariant0(TypedDict):
     id: str
@@ -974,7 +1172,9 @@ class InvoiceReviewResultResultsItemVariant0(TypedDict):
 class InvoiceReviewResultResultsItemVariant1(TypedDict):
     id: str
     outcome: Literal["skipped"]
-    reason: Literal["not_found", "not_in_manual_review", "changed"]
+    # `dps_used_by_other_nfse`: retry refused because the portal already has this DPS number on
+    # another NFS-e; discard the invoice and issue the sale again (it gets a new number).
+    reason: Literal["not_found", "not_in_manual_review", "changed", "dps_used_by_other_nfse"]
 
 
 class InvoiceReviewResult(TypedDict):
@@ -995,11 +1195,510 @@ class InvoiceService(TypedDict, total=False):
     serviceProfileId: str
 
 
+class InvoiceSummary(TypedDict):
+    """What `GET /invoices?type=all` shows of each document. Read the whole document with `GET /invoices/{id}`."""
+
+    id: str
+    type: Literal["nfse", "nfe", "nfce"]
+    companyId: str
+    environment: Literal["test", "live"]
+    # The state, in the vocabulary of the type (NFS-e or NF-e statuses).
+    status: str
+    # NFS-e number or NF-e number.
+    number: Optional[int]
+    accessKey: Optional[str]
+    # Gross amount (NFS-e) or `vNF` (NF-e), a decimal text.
+    amount: Optional[str]
+    externalId: Optional[str]
+    issuedAt: Optional[str]
+    createdAt: str
+
+
 class MunicipalityAgreement(TypedDict):
     # Whether the municipality joined the national NFS-e system, as the Receita answered.
     status: Literal["not_checked", "active", "inactive", "unknown", "not_found"]
     checkedAt: Optional[str]
     agreementType: Optional[str]
+
+
+class NfceCard(TypedDict, total=False):
+    # Authorization number.
+    cAut: str
+    # CNPJ of the payment institution.
+    cnpj: str
+    # Card brand, 2 digits (table of the NT).
+    tBand: str
+    # 1 payment integrated with the sales system (needs `cnpj` and `cAut`), 2 not integrated.
+    tpIntegra: Literal[1, 2]
+
+
+class _NfceRequestRequired(TypedDict):
+    companyId: str
+    items: List[NfeItem]
+    payments: List[NfcePayment]
+
+
+class NfceRequest(_NfceRequestRequired, total=False):
+    additionalInfo: str
+    # Change (vTroco), up to 2 decimals.
+    change: float
+    # Issue in off-line contingency (`tpEmis` 9): the NFC-e is numbered, signed and returned at
+    # once (`201`, status `contingency_pending`, with `qrCode`, `xmlUrl` and `pdfUrl`) and Corvo
+    # transmits it when the SEFAZ answers, within 24 hours. Left out, the company option "issue
+    # off-line automatically" decides when the SEFAZ cannot be reached; without it the NFC-e goes
+    # the normal way (`202`).
+    contingency: Literal["offline"]
+    externalId: str
+    # Buyer presence: 1 in person, 4 delivery (needs the consumer CPF/CNPJ, name and address), 5
+    # in person outside the issuer establishment.
+    indPres: Literal[1, 4, 5]
+    recipient: NfceRecipient
+    # Send the XML and the DANFCE to the e-mail of the consumer once the NFC-e is authorized. Only
+    # when there is an e-mail; never in the dry-run.
+    sendEmail: bool
+
+
+class NfceInvoiceRequest(NfceRequest):
+    # Selects the NFC-e (model 65, sale to the final consumer) instead of the NFS-e.
+    type: Literal["nfce"]
+
+
+class _NfceOfflineAcceptedRequired(TypedDict):
+    type: Literal["nfce"]
+    id: str
+    status: Literal["queued", "contingency_pending", "processing", "authorized", "rejected", "denied", "retry_pending", "reconciliation_required", "manual_review", "cancelling", "cancelled", "discarded"]
+    # The 44-character key of the NFC-e (`tpEmis` 9 at position 35).
+    accessKey: str
+    # The QR Code v3 text of the off-line NFC-e, with the signature of the issuer. It is printed
+    # on the DANFCE.
+    qrCode: str
+    # Path to download the signed XML (`GET /invoices/{id}/xml`).
+    xmlUrl: str
+    # Path to download the DANFCE with the notice "EMITIDA EM CONTINGÊNCIA" (`GET
+    # /invoices/{id}/pdf`).
+    pdfUrl: str
+
+
+class NfceOfflineAccepted(_NfceOfflineAcceptedRequired, total=False):
+    # Present (and true) on the `200` answer to a repeated `Idempotency-Key`: nothing new was
+    # issued.
+    replayed: Literal[True]
+
+
+class _NfcePaymentRequired(TypedDict):
+    # Payment means (tPag), 2 digits.
+    tPag: str
+    # Up to 2 decimals.
+    amount: float
+
+
+class NfcePayment(_NfcePaymentRequired, total=False):
+    # Cards, PIX and other electronic payments. The SEFAZ requires it with `tPag` 03, 04 and 17
+    # (rejection 391): left out, Corvo sends `tpIntegra` 2 (not integrated).
+    card: NfceCard
+
+
+class NfceRecipient(TypedDict, total=False):
+    # Required for a delivery sale (`indPres` 4).
+    address: NfeAddress
+    email: str
+    name: str
+    # CPF or CNPJ of the consumer. Required from the limit of the state (R$ 10.000,00 by default).
+    taxId: str
+
+
+class NfeTotals(TypedDict):
+    vProd: str
+    vDesc: str
+    vFrete: str
+    vSeg: str
+    vOutro: str
+    vNF: str
+
+
+class _NfeRequired(TypedDict):
+    # `nfe` (model 55) or `nfce` (model 65). An NFS-e has no `type` field: a document without it
+    # is an NFS-e.
+    type: Literal["nfe", "nfce"]
+    id: str
+    companyId: str
+    environment: Literal["test", "live"]
+    model: Literal[55, 65]
+    status: Literal["queued", "contingency_pending", "processing", "authorized", "rejected", "denied", "retry_pending", "reconciliation_required", "manual_review", "cancelling", "cancelled", "discarded"]
+    series: Optional[int]
+    # Assigned when the first attempt is made; it never changes.
+    number: Optional[int]
+    # The 44-character key of the current attempt. A resubmission after a rejection draws a new
+    # key and keeps the number.
+    accessKey: Optional[str]
+    issuedAt: Optional[str]
+    authorizedAt: Optional[str]
+    protocol: Optional[str]
+    cStat: Optional[str]
+    xMotivo: Optional[str]
+    natOp: str
+    # The recipient as it went in the XML. `null` on a NFC-e sold to an unidentified consumer.
+    recipient: Optional[Dict[str, Any]]
+    items: List[Dict[str, Any]]
+    totals: NfeTotals
+    # The payments (`tPag`, `amount`) and the change.
+    payment: Dict[str, Any]
+    additionalInfo: Optional[str]
+    externalId: Optional[str]
+    # The justification of the cancellation asked for.
+    cancelReason: Optional[str]
+    cancelRequestedAt: Optional[str]
+    # True once the XML (`nfeProc`) and the DANFE can be downloaded; they stay available after a
+    # cancellation.
+    documentsReady: bool
+    documentsReadyAt: Optional[str]
+    # Same as for an NFS-e: `ready` once the XML and the DANFE are stored (the same as
+    # `documentsReady`).
+    documentsStatus: Literal["pending", "ready"]
+    # Same as for an NFS-e: `completed` means authorized, documents ready and the requested e-mail
+    # resolved.
+    stage: Literal["pending", "authorized", "documents_ready", "completed", "failed", "cancelled"]
+    # The e-mail with the XML and the DANFE to the recipient.
+    emailStatus: Optional[Literal["queued", "sent", "failed"]]
+    emailSentAt: Optional[str]
+    # How many times the XML was built and signed (1 on the first send).
+    attempt: int
+    lastError: Optional[NfeError]
+    # When Corvo looks at the SEFAZ again, if it does.
+    nextCheckAt: Optional[str]
+    createdAt: str
+    updatedAt: str
+
+
+class Nfe(_NfeRequired, total=False):
+    # When it was issued in contingency (`dhCont`): off-line for a NFC-e (`tpEmis` 9) or through
+    # the SVC for a NF-e (`tpEmis` 6 or 7). `null` when it was issued normally.
+    contingencyAt: Optional[str]
+    # NFC-e only: the limit (24 hours) to transmit an off-line NFC-e. Corvo warns by e-mail and
+    # webhook after 20 hours.
+    contingencyDeadlineAt: Optional[str]
+    # The reason of the contingency emission (`xJust`), for a NFC-e off-line or a NF-e through the
+    # SVC.
+    contingencyReason: Optional[str]
+    # NF-e only: the `tpEmis` of the current key. `1` normal, `6` issued through the SVC-AN and
+    # `7` through the SVC-RS (the SEFAZ Virtual de Contingência, used when the SEFAZ of the state
+    # is out). Absent on a NFC-e.
+    emissionType: int
+    # NF-e only, and only on `GET /invoices/{id}`: the cancellation and the correction letters
+    # (CC-e) with their own `status` (`pending`, `registered` or `rejected`), `protocol` and
+    # dates, oldest first. Absent on a list and on a NFC-e.
+    fiscalEvents: List[NfeEvent]
+    # NFC-e only: the QR Code (`infNFeSupl`) of the current attempt. Absent on an NF-e.
+    qrCode: Optional[str]
+    # NFC-e only: the address to consult the note by its key (`infNFeSupl`). Absent on an NF-e.
+    urlChave: Optional[str]
+
+
+class _NfeAcceptedRequired(TypedDict):
+    type: Literal["nfe", "nfce"]
+    id: str
+    status: Literal["queued", "contingency_pending", "processing", "authorized", "rejected", "denied", "retry_pending", "reconciliation_required", "manual_review", "cancelling", "cancelled", "discarded"]
+
+
+class NfeAccepted(_NfeAcceptedRequired, total=False):
+    # Present (and true) when the same `Idempotency-Key` with the same body had already created
+    # this NF-e: nothing new was written.
+    replayed: Literal[True]
+
+
+class _NfeAddressRequired(TypedDict):
+    street: str
+    number: str
+    district: str
+    # CEP, 8 digits.
+    zip: str
+    # IBGE code, 7 digits.
+    cityCode: str
+    city: str
+    state: str
+
+
+class NfeAddress(_NfeAddressRequired, total=False):
+    complement: Optional[str]
+
+
+class _NfeErrorRequired(TypedDict):
+    # `validation`: the SEFAZ rejected or denied the note, fix what the message says.
+    # `communication`: the SEFAZ did not answer; Corvo checks by the key, you do not resend.
+    # `configuration`: complete the company or the release.
+    type: Literal["communication", "validation", "configuration"]
+    # The cStat of a SEFAZ rejection (`225`), or a Corvo code (`SEFAZ_NO_ANSWER`,
+    # `SEFAZ_UNAVAILABLE`, `CERTIFICATE_NOT_FOUND`...).
+    code: str
+    message: str
+
+
+class NfeError(_NfeErrorRequired, total=False):
+    # What to do about a known SEFAZ rejection.
+    hint: str
+
+
+class NfeEvent(TypedDict):
+    id: str
+    documentId: str
+    type: Literal["cancellation", "correction"]
+    # 110111 cancellation, 110110 correction letter (CC-e).
+    tpEvento: Literal["110111", "110110"]
+    # `nSeqEvento`: always 1 for a cancellation; the n-th letter for a correction (at most 20).
+    sequence: int
+    # `pending_check`: the SEFAZ did not answer; Corvo checks by the key and does not send
+    # another.
+    status: Literal["pending", "pending_check", "registered", "rejected"]
+    # The justification or the correction.
+    text: Optional[str]
+    protocol: Optional[str]
+    cStat: Optional[str]
+    # The SEFAZ reason, as it came.
+    xMotivo: Optional[str]
+    createdAt: str
+    updatedAt: str
+
+
+class _NfeInutilizationRequired(TypedDict):
+    id: str
+    companyId: str
+    environment: Literal["test", "live"]
+    model: Literal[55, 65]
+    series: int
+    start: int
+    end: int
+    justification: str
+    # `homologada`: the SEFAZ voided the range. `rejected`: it refused, and the range is free for
+    # a new request.
+    status: Literal["pending", "homologada", "rejected"]
+    protocol: Optional[str]
+    cStat: Optional[str]
+    xMotivo: Optional[str]
+    createdAt: str
+    updatedAt: str
+
+
+class NfeInutilization(_NfeInutilizationRequired, total=False):
+    # Present when the same `Idempotency-Key` with the same body had already created this request.
+    replayed: Literal[True]
+
+
+class _NfeRequestRequired(TypedDict):
+    companyId: str
+    recipient: NfeRecipient
+    items: List[NfeItem]
+    payments: List[NfePayment]
+
+
+class NfeRequest(_NfeRequestRequired, total=False):
+    additionalInfo: str
+    # Change (vTroco), up to 2 decimals.
+    change: float
+    externalId: str
+    finNfe: Literal[1]
+    # Defaults to the one of the company.
+    natOp: str
+    # Send the XML and the DANFE to the e-mail of the recipient once the NF-e is authorized. Only
+    # when the recipient has an e-mail; never in the dry-run.
+    sendEmail: bool
+    # DANFE layout: 1 portrait, 2 landscape.
+    tpImp: Literal[1, 2]
+
+
+class _NfeInvoiceRequestRequired(NfeRequest):
+    # Selects the NF-e (model 55) instead of the NFS-e.
+    type: Literal["nfe"]
+
+
+class _NfeInvoiceRequestOptionsRecurrenceRequired(TypedDict):
+    frequency: Literal["WEEKLY", "BIWEEKLY", "MONTHLY"]
+
+
+class NfeInvoiceRequestOptionsRecurrence(_NfeInvoiceRequestOptionsRecurrenceRequired, total=False):
+    endsOn: str
+
+
+class NfeInvoiceRequestOptions(TypedDict, total=False):
+    """Only to schedule: `type` `SCHEDULE` (once) or `RECURRING` (needs `recurrence.frequency`). Same rules as the NFS-e. A NFC-e cannot be scheduled (`422 INVOICE_OPERATION_NOT_SUPPORTED`)."""
+
+    recurrence: NfeInvoiceRequestOptionsRecurrence
+    type: Literal["SCHEDULE", "RECURRING"]
+
+
+class NfeInvoiceRequest(_NfeInvoiceRequestRequired, total=False):
+    # Only with `options.type` `SCHEDULE` or `RECURRING`: the day of the first run, from tomorrow
+    # on.
+    competenceDate: str
+    # Only to schedule: `type` `SCHEDULE` (once) or `RECURRING` (needs `recurrence.frequency`).
+    # Same rules as the NFS-e. A NFC-e cannot be scheduled (`422
+    # INVOICE_OPERATION_NOT_SUPPORTED`).
+    options: NfeInvoiceRequestOptions
+
+
+class _NfeItemRequired(TypedDict):
+    code: str
+    description: str
+    # NCM, 8 digits.
+    ncm: str
+    # CFOP, 4 digits.
+    cfop: str
+    unit: str
+    # Up to 4 decimals.
+    quantity: float
+    # Up to 10 decimals.
+    unitPrice: float
+
+
+class NfeItem(_NfeItemRequired, total=False):
+    cest: Optional[str]
+    # Up to 2 decimals.
+    discount: float
+    # Up to 2 decimals.
+    freight: float
+    # GTIN, or leave out for "SEM GTIN".
+    gtin: Optional[str]
+    # Up to 2 decimals.
+    insurance: float
+    # Up to 2 decimals.
+    other: float
+    # Left out, the Simples defaults of the company apply (ICMSSN102, PIS/COFINS CST 49).
+    tax: NfeItemTax
+    # Approximate value of the taxes of the item (Lei 12.741/2012), up to 2 decimals. Left out,
+    # Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins.
+    vTotTrib: float
+
+
+class NfeItemTax(TypedDict, total=False):
+    cofinsCst: str
+    # Simples Nacional CSOSN. 101 gives the credit (needs the `pCredSN` of the company settings or
+    # of this item); 500 is ICMS charged before by substitution.
+    csosn: Literal["102", "101", "400", "500"]
+    origin: float
+    # CSOSN 101: rate of the credit in percent (up to 4 decimals). Left out, the one of the
+    # company settings is used.
+    pCredSN: float
+    pisCst: str
+    # CSOSN 500, informational: ICMS-ST rate in percent (up to 4 decimals).
+    pST: float
+    # CSOSN 500, informational: base of the ICMS-ST withheld before. Send it with `pST` and
+    # `vICMSSTRet`.
+    vBCSTRet: float
+    # CSOSN 101: value of the credit (`vCredICMSSN`), up to 2 decimals. Left out, it is the value
+    # of the item times `pCredSN`.
+    vCredICMSSN: float
+    # CSOSN 500, informational: ICMS-ST withheld before.
+    vICMSSTRet: float
+    # CSOSN 500, informational: ICMS of the substitute.
+    vICMSSubstituto: float
+
+
+class NfeNumberGap(TypedDict):
+    companyId: str
+    series: int
+    start: int
+    # Inclusive: a single number has `start` = `end`.
+    end: int
+
+
+class _NfePaymentRequired(TypedDict):
+    # Payment means (tPag), 2 digits.
+    tPag: str
+    # Up to 2 decimals.
+    amount: float
+
+
+class NfePayment(_NfePaymentRequired, total=False):
+    # Cards, PIX and other electronic payments. The SEFAZ requires it with `tPag` 03, 04 and 17
+    # (rejection 391): left out, Corvo sends `tpIntegra` 2 (not integrated).
+    card: NfceCard
+
+
+class NfeReadinessRegistrationsItem(TypedDict):
+    stateRegistration: str
+    enabled: bool
+
+
+class NfeReadiness(TypedDict):
+    companyId: str
+    # True only when nothing is missing and the SEFAZ says the IE is enabled.
+    ready: bool
+    # `unavailable`: the UF has no consulta or the SEFAZ did not answer (nothing is known; check
+    # the IE at the CCC). `sefaz_rejected`: the SEFAZ answered the consulta with a rejection; see
+    # `sefazCStat` and `sefazReason`.
+    status: Literal["ready", "ie_suggested", "ie_choose", "no_registration", "not_enabled", "not_credentialed", "ie_mismatch", "unavailable", "sefaz_rejected", "no_certificate", "company_incomplete"]
+    # The status in a plain pt-BR sentence, ready to show.
+    message: str
+    stateRegistration: Optional[str]
+    # The one enabled IE the SEFAZ has for the CNPJ, when there is exactly one.
+    suggestedStateRegistration: Optional[str]
+    registrations: List[NfeReadinessRegistrationsItem]
+    # With `sefaz_rejected`: the cStat the SEFAZ answered.
+    sefazCStat: Optional[str]
+    # With `sefaz_rejected`: the xMotivo the SEFAZ answered.
+    sefazReason: Optional[str]
+    missing: List[str]
+    checkedAt: Optional[str]
+
+
+class _NfeRecipientRequired(TypedDict):
+    # CPF or CNPJ (the alphanumeric CNPJ is accepted).
+    taxId: str
+    name: str
+    # 1 contributor (needs `stateRegistration`), 2 exempt, 9 non-contributor.
+    indIeDest: Literal[1, 2, 9]
+    address: NfeAddress
+
+
+class NfeRecipient(_NfeRecipientRequired, total=False):
+    email: Optional[str]
+    stateRegistration: Optional[str]
+
+
+class NfeSettings(TypedDict):
+    companyId: str
+    stateRegistration: Optional[str]
+    # 1 Simples Nacional, 4 MEI.
+    crt: Optional[Literal[1, 4]]
+    defaultSeries: int
+    # Series of the NFC-e (model 65).
+    nfceDefaultSeries: int
+    # Deprecated and ignored: the NFC-e is always issued off-line (contingency) by itself when the
+    # SEFAZ cannot be reached.
+    nfceAutoOffline: bool
+    defaultNatOp: str
+    defaultCsosn: Literal["102", "101", "400", "500"]
+    # Credit rate of the Simples Nacional (percent); required to issue with CSOSN 101.
+    pCredSN: Optional[float]
+    defaultOrigin: int
+    defaultPisCst: str
+    defaultCofinsCst: str
+    enabledAt: Optional[str]
+    missing: List[Literal["address_street", "address_number", "address_district", "address_zip", "address_city_code", "address_state", "state_registration", "crt"]]
+    # Set only by `PUT`: the SEFAZ cadastro says the IE just saved will be refused. A warning,
+    # never a block.
+    registrationWarning: Optional[str]
+    # Can the company issue NF-e/NFC-e? Live with `?check=sefaz`; otherwise the last conclusive
+    # answer kept, or `null` when never checked.
+    readiness: Optional[NfeReadiness]
+
+
+NfeTimelineEntry = TypedDict("NfeTimelineEntry", {"at": "str", "cStat": "Optional[str]", "eventId": "Optional[str]", "from": "Optional[str]", "kind": "Literal[\"status\", \"event\"]", "sequence": "Optional[int]", "status": "str", "text": "Optional[str]", "tpEvento": "Optional[str]", "xMotivo": "Optional[str]"}, total=True)
+
+class _NfeValidationRequired(TypedDict):
+    valid: Literal[True]
+    # The key the next NF-e would get. The number is only read, not reserved, and `cNF` is random,
+    # so a real emission gets another key.
+    accessKeyPreview: str
+
+
+class NfeValidation(_NfeValidationRequired, total=False):
+    # The preview XML with a placeholder signature. Only with `includeXml=true`.
+    xml: str
+
+
+class NfseInvoiceRequest(CreateInvoice, total=False):
+    # Optional: without it the request is an NFS-e, exactly as before.
+    type: Literal["nfse"]
 
 
 class _ObligationRequired(TypedDict):
@@ -1012,15 +1711,34 @@ class Obligation(_ObligationRequired, total=False):
 
 
 class OverviewCounts(TypedDict):
+    # NFS-e, NF-e and NFC-e authorized.
     authorized: float
+    # Rejected (NF-e also denied).
     rejected: float
-    # Queued and processing invoices.
+    # Queued and processing notes of every type.
     processing: float
 
 
 class OverviewDay(TypedDict):
     date: str
     count: float
+
+
+class OverviewNfeItem(TypedDict):
+    id: str
+    type: Literal["nfe", "nfce"]
+    companyId: str
+    environment: Literal["test", "live"]
+    # NF-e status, e.g. `authorized` or `denied`.
+    status: str
+    number: Optional[float]
+    accessKey: Optional[str]
+    # Total of the note (`vNF`), a decimal text.
+    amount: Optional[str]
+    recipientName: Optional[str]
+    externalId: Optional[str]
+    authorizedAt: Optional[str]
+    createdAt: str
 
 
 class PackageSummary(TypedDict):
@@ -1076,6 +1794,36 @@ class PlanPrice(TypedDict):
     currency: Literal["BRL"]
 
 
+class PortalStatusAuthoritiesItem(TypedDict):
+    # An NF-e authority and environment: `nfe-<authority>-<tpAmb>`, `tpAmb` 1 production or 2
+    # homologation.
+    authority: str
+    available: bool
+    since: Optional[str]
+    retryAt: Optional[str]
+
+
+class PortalStatusConnectionAuthoritiesItem(TypedDict):
+    # An enabled SEFAZ authority and environment, named like the breaker list above.
+    authority: str
+    # True when the last TCP probe reached its host.
+    reachable: bool
+    checkedAt: str
+
+
+class PortalStatusConnection(TypedDict):
+    # What the connection tests see: `portal_down` when the national portal is down, or a problem
+    # on the Corvo side (`gov_unreachable_from_us`, `no_internet`, `emission_failures`). Invoices
+    # wait in the queue and are sent once the connection is back.
+    state: Literal["ok", "portal_down", "gov_unreachable_from_us", "no_internet", "emission_failures"]
+    since: Optional[str]
+    # True when the trouble is on the Corvo side, not the portal.
+    ourSide: bool
+    # What the last connection probe saw for each enabled SEFAZ authority; empty when none is
+    # enabled or the data is not available.
+    authorities: List[PortalStatusConnectionAuthoritiesItem]
+
+
 class PortalStatus(TypedDict):
     environment: Literal["test", "live"]
     # False while emission is paused because the national portal stopped answering; invoices wait
@@ -1083,6 +1831,9 @@ class PortalStatus(TypedDict):
     available: bool
     since: Optional[str]
     retryAt: Optional[str]
+    # The NF-e authorities already used by emissions.
+    authorities: List[PortalStatusAuthoritiesItem]
+    connection: PortalStatusConnection
 
 
 class _PostalAddressRequired(TypedDict):
@@ -1098,6 +1849,16 @@ class PostalAddress(_PostalAddressRequired, total=False):
     complement: str
 
 
+class _ProductCalculateRequestRequired(TypedDict):
+    companyId: str
+    items: List[CalculateItem]
+    type: Literal["nfe", "nfce"]
+
+
+class ProductCalculateRequest(_ProductCalculateRequestRequired, total=False):
+    recipient: CalculateRecipient
+
+
 class PurchasePreview(TypedDict):
     units: int
     unitPriceCents: int
@@ -1111,6 +1872,7 @@ class PutRules(TypedDict):
 class _QuotaStatusRequired(TypedDict):
     canEmit: bool
     creditsRemaining: int
+    avulsoBalance: int
     creditsUsed: int
     creditsReserved: int
     monthlyAllowance: int
@@ -1145,6 +1907,15 @@ class RegistryWarning(TypedDict):
 class RequestInvoiceEmail(TypedDict, total=False):
     # Send to this address instead of the customer e-mail on the invoice.
     email: str
+    # Replace the download link of the note: the link of the e-mails already sent stops working
+    # and this e-mail carries a new one.
+    regenerateLink: bool
+
+
+class ResolveOperation(TypedDict, total=False):
+    customer: SaleCustomer
+    sendEmail: bool
+    service: SaleService
 
 
 class ReviewInvoices(TypedDict):
@@ -1154,11 +1925,39 @@ class ReviewInvoices(TypedDict):
     invoiceIds: List[str]
 
 
+class SaleAddress(TypedDict, total=False):
+    city: str
+    country: str
+    municipalityCode: str
+    state: str
+    street: str
+    zip: str
+
+
+class _SaleCustomerRequired(TypedDict):
+    taxId: str
+
+
+class SaleCustomer(_SaleCustomerRequired, total=False):
+    address: SaleAddress
+    email: str
+    name: str
+
+
+class SaleService(TypedDict, total=False):
+    code: str
+    description: str
+
+
 class SavedCustomer(TypedDict):
     # CPF or CNPJ, digits only.
     taxId: str
     name: str
     email: Optional[str]
+    address: Optional[CustomerAddress]
+    # 1 contributor, 2 exempt, 9 non-contributor.
+    indIeDest: Optional[Literal[1, 2, 9]]
+    stateRegistration: Optional[str]
     lastUsedAt: str
     createdAt: str
     updatedAt: str
@@ -1166,6 +1965,8 @@ class SavedCustomer(TypedDict):
 
 class Schedule(TypedDict):
     id: str
+    # What each run issues: an NFS-e or an NF-e.
+    type: Literal["nfse", "nfe"]
     kind: Literal["once", "recurring"]
     frequency: Optional[Literal["WEEKLY", "BIWEEKLY", "MONTHLY"]]
     status: Literal["active", "paused", "completed", "cancelled"]
@@ -1204,12 +2005,27 @@ class ServiceFavorite(TypedDict):
     id: str
     tenantId: str
     companyId: str
+    # A service fills the NFS-e; a product fills the NF-e and NFC-e items.
+    kind: Literal["service", "product"]
     label: str
     description: str
-    serviceCode: str
+    # Service only.
+    serviceCode: Optional[str]
     # Default amount, in cents.
     amountCents: Optional[int]
     municipalityCode: Optional[str]
+    # Product: your own code.
+    code: Optional[str]
+    gtin: Optional[str]
+    # Product: 8 digits.
+    ncm: Optional[str]
+    cest: Optional[str]
+    cfop: Optional[str]
+    unit: Optional[str]
+    # Product: price of one unit, in reais.
+    unitPrice: Optional[float]
+    csosn: Optional[Literal["102", "101", "400", "500"]]
+    origin: Optional[int]
     createdAt: str
 
 
@@ -1269,10 +2085,10 @@ class ServiceTaxProfile(TypedDict):
     createdAt: str
 
 
-class SetDpsSequence(TypedDict, total=False):
+class SetDpsSequence(TypedDict):
     # The number of the last DPS the company already issued in this series (see the DPS number in
     # the last note, PDF or XML). The next note uses the following number.
-    lastNumber: float
+    lastNumber: int
 
 
 class _SubstituteInvoiceRequired(TypedDict):
@@ -1328,14 +2144,53 @@ class UpdateCompany(TypedDict, total=False):
     tradeName: str
 
 
+class UpdateCompanyNfeSettings(TypedDict, total=False):
+    # Tax regime code (CRT). Leave it out: it follows the tax regime of the company (Simples
+    # Nacional is 1, MEI is 4). Only send it to override.
+    crt: Literal[1, 4]
+    # Default COFINS CST (zeroed group, Simples Nacional).
+    defaultCofinsCst: Literal["49"]
+    # Default CSOSN of the items (Simples Nacional): 102 and 400 without credit, 101 with credit
+    # (needs `pCredSN`), 500 ICMS charged before by substitution.
+    defaultCsosn: Literal["102", "101", "400", "500"]
+    # Nature of the operation used when the NF-e does not send one.
+    defaultNatOp: str
+    # Default origin of the goods.
+    defaultOrigin: float
+    # Default PIS CST (zeroed group, Simples Nacional).
+    defaultPisCst: Literal["49"]
+    # Series used by default on new NF-e.
+    defaultSeries: float
+    # Deprecated and ignored. The NFC-e is always issued off-line (contingency, tpEmis 9) by
+    # itself when the SEFAZ cannot be reached. Still accepted so older integrations keep working.
+    nfceAutoOffline: bool
+    # Series used by default on new NFC-e (apart from the NF-e one).
+    nfceDefaultSeries: float
+    # Rate of the credit allowed by the Simples Nacional (`pCredSN`), in percent, up to 4
+    # decimals. Required to issue with CSOSN 101 (the value of the credit, `vCredICMSSN`, is the
+    # value of the item times this rate). Left out, the saved value stays; `null` clears it.
+    pCredSN: Optional[float]
+    # State registration (IE) of the company, digits (dots and dashes are accepted). Validated for
+    # the state of the company; `ISENTO` is not valid for an issuer. Leave it out to use the IE
+    # the SEFAZ has for the CNPJ (when there is exactly one enabled; else 422
+    # `STATE_REGISTRATION_REQUIRED`).
+    stateRegistration: str
+
+
 class UpdateCredentials(TypedDict):
     credentials: Dict[str, str]
 
 
 class UpdateCustomer(TypedDict, total=False):
+    # Address used to fill the NF-e recipient. Send null to remove.
+    address: Optional[CustomerAddress]
     # Send null to remove the saved email.
     email: Optional[str]
+    # 1 contributor, 2 exempt, 9 non-contributor. Send null to remove.
+    indIeDest: Optional[Literal[1, 2, 9]]
     name: str
+    # State registration (IE). Send null to remove.
+    stateRegistration: Optional[str]
 
 
 class UpdateImportRow(TypedDict, total=False):
@@ -1420,8 +2275,11 @@ class _WebhookDeliveryRequired(TypedDict):
 
 
 class WebhookDelivery(_WebhookDeliveryRequired, total=False):
+    # The NF-e the event is about (`nfe.*` events); `invoiceId` is absent for them.
+    documentId: str
     durationMs: int
     errorMessage: str
+    invoiceId: str
     lastError: str
     nextRetryAt: str
     payload: Dict[str, Any]
@@ -1474,5 +2332,5 @@ class WithholdingRates(TypedDict, total=False):
 
 
 
-WebhookEventType = Literal["nfse.invoice.authorized", "nfse.invoice.rejected", "nfse.invoice.failed", "nfse.invoice.reconciliation_required", "nfse.invoice.manual_review", "nfse.invoice.documents_ready", "nfse.invoice.email_sent", "nfse.invoice.email_failed", "nfse.invoice.fiscal_discrepancy", "nfse.invoice.cancelled", "nfse.invoice.cancellation_rejected", "nfse.invoice.taker_rejected"]
+WebhookEventType = Literal["nfse.invoice.authorized", "nfse.invoice.rejected", "nfse.invoice.failed", "nfse.invoice.reconciliation_required", "nfse.invoice.manual_review", "nfse.invoice.documents_ready", "nfse.invoice.email_sent", "nfse.invoice.email_failed", "nfse.invoice.fiscal_discrepancy", "nfse.invoice.cancelled", "nfse.invoice.cancellation_rejected", "nfse.invoice.taker_rejected", "nfe.document.authorized", "nfe.document.rejected", "nfe.document.denied", "nfe.document.failed", "nfe.document.reconciliation_required", "nfe.document.manual_review", "nfe.document.documents_ready", "nfe.document.email_sent", "nfe.document.email_failed", "nfe.document.cancelled", "nfe.document.cancellation_rejected", "nfe.document.corrected", "nfe.inutilization.completed", "nfe.inutilization.rejected", "nfce.document.authorized", "nfce.document.rejected", "nfce.document.denied", "nfce.document.failed", "nfce.document.reconciliation_required", "nfce.document.manual_review", "nfce.document.documents_ready", "nfce.document.email_sent", "nfce.document.email_failed", "nfce.document.cancelled", "nfce.document.cancellation_rejected", "nfce.inutilization.completed", "nfce.inutilization.rejected", "nfce.contingency.deadline_near", "nfe.contingency.entered", "nfe.contingency.exited"]
 WebhookTestResult = Union[WebhookTestResultVariant0, WebhookTestResultVariant1]

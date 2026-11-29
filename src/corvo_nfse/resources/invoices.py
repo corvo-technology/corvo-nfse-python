@@ -1,8 +1,13 @@
-"""Invoices resource: create, create_batch, calculate, get, list, iterate, events, pdf, xml, download_url, send_email, cancel, substitute, overview, review."""
+"""Invoices resource: NFS-e, NF-e (model 55) and NFC-e (model 65) on the same routes.
+
+create, create_batch, calculate, validate, get, get_by_external_id, list, iterate, events, pdf, xml,
+download_url, send_email, cancel, substitute, overview, review and, for NF-e / NFC-e, resubmit,
+discard, sync, correct, create_inutilization, list_inutilizations, number_gaps.
+"""
 
 from __future__ import annotations
 
-from typing import Any, AsyncIterator, Dict, List, Literal, Optional
+from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Union
 
 from ..error import Result
 from ..transport import DownloadedFile, Transport, seg
@@ -10,17 +15,33 @@ from ..types.invoice import (
     Invoice,
     InvoiceBatchItem,
     InvoiceBatchSummary,
+    InvoiceCalculateParams,
     InvoiceCalculation,
     InvoiceCancelParams,
     InvoiceCreateParams,
     InvoiceCreateResult,
+    InvoiceDocument,
     InvoiceDownloadUrl,
     InvoiceEmailResult,
+    InvoiceIssueParams,
+    InvoiceOrigin,
     InvoiceOverview,
     InvoiceReviewParams,
     InvoiceReviewResult,
     InvoiceStatus,
     InvoiceSubstituteParams,
+    InvoiceType,
+    Nfe,
+    NfeAccepted,
+    NfeCancelParams,
+    NfeCorrectionParams,
+    NfeEvent,
+    NfeInutilization,
+    NfeInutilizationParams,
+    NfeInvoiceParams,
+    NfeNumberGap,
+    NfeValidateParams,
+    NfeValidation,
 )
 
 
@@ -30,11 +51,19 @@ class Invoices:
 
     async def create(
         self,
-        params: InvoiceCreateParams,
+        params: Union[InvoiceIssueParams, InvoiceCreateParams],
         *,
         idempotency_key: Optional[str] = None,
     ) -> Result[InvoiceCreateResult]:
         """Issue an invoice, or schedule one. Answers ``202``.
+
+        ``params["type"]`` picks the kind: ``"nfse"`` (the default when left out), ``"nfe"`` (goods,
+        model 55) or ``"nfce"`` (sale to the final consumer, model 65). For an NF-e or NFC-e
+        ``data`` is a :class:`NfeAccepted` (``{type, id, status}``; ``replayed`` is ``True`` on a
+        repeated ``idempotency_key``), and a NFC-e issued off-line answers ``201`` with a
+        :class:`~corvo_nfse.types.models.NfceOfflineAccepted` (signed XML, QR Code and PDF at once).
+        NF-e and NFC-e work in homologation (test key) only for now; a live key answers
+        ``NFE_PRODUCTION_DISABLED``.
 
         ``data`` is an :class:`Invoice` (``queued``) for ``options.type`` ``IMMEDIATE`` (the default)
         and a :class:`~corvo_nfse.types.models.Schedule` (snake_case fields) for ``SCHEDULE`` and
@@ -56,15 +85,40 @@ class Invoices:
         """
         return await self._t.request("POST", "/invoices/batches", json={"invoices": invoices})
 
-    async def calculate(self, params: InvoiceCreateParams) -> Result[InvoiceCalculation]:
+    async def calculate(
+        self, params: Union[InvoiceCalculateParams, InvoiceCreateParams]
+    ) -> Result[InvoiceCalculation]:
         """Estimate the taxes of an invoice without issuing, storing or charging anything.
 
-        A fiscal gap is not an error: the result has ``status == "blocked"``.
+        A fiscal gap is not an error: the result has ``status == "blocked"``. With
+        ``params["type"]`` ``"nfe"`` or ``"nfce"`` (a ``ProductCalculateRequest``) the answer is the
+        calculation of the goods.
         """
         return await self._t.request("POST", "/invoices/calculate", json=params)
 
-    async def get(self, invoice_id: str) -> Result[Invoice]:
-        return await self._t.request("GET", f"/invoices/{invoice_id}")
+    async def validate(
+        self, params: NfeValidateParams, *, include_xml: Optional[bool] = None
+    ) -> Result[NfeValidation]:
+        """Dry-run of an NF-e or NFC-e (same body as :meth:`create`): nothing is saved or sent.
+
+        ``data`` has ``accessKeyPreview`` (and ``xml`` with ``include_xml=True``). Problems come
+        as a ``422`` error with every issue in ``details`` (``NFE_VALIDATION_FAILED``).
+        """
+        return await self._t.request(
+            "POST", "/invoices/validate", json=params, query={"includeXml": include_xml}
+        )
+
+    async def get(self, invoice_id: str) -> Result[InvoiceDocument]:
+        """One note. An NF-e or NFC-e carries ``type`` (``"nfe"`` / ``"nfce"``); an NFS-e has none."""
+        return await self._t.request("GET", f"/invoices/{seg(invoice_id)}")
+
+    async def get_by_external_id(self, external_id: str) -> Result[InvoiceDocument]:
+        """Find a note by the ``externalId`` you sent, across NFS-e, NF-e and NFC-e.
+
+        ``404`` when none has it; ``409`` ``EXTERNAL_ID_AMBIGUOUS`` (``details.matches``) when more
+        than one does.
+        """
+        return await self._t.request("GET", f"/invoices/external/{seg(external_id)}")
 
     async def list(
         self,
@@ -75,9 +129,15 @@ class Invoices:
         to: Optional[str] = None,
         externalId: Optional[str] = None,
         customerTaxId: Optional[str] = None,
+        type: Optional[InvoiceType] = None,
+        origin: Optional[InvoiceOrigin] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
+        """One page of notes. ``type`` is ``nfse`` (default), ``nfe``, ``nfce`` or ``all``.
+
+        ``type="all"`` lists the three kinds as short ``InvoiceSummary`` items.
+        """
         return await self._t.list_page(
             "/invoices",
             self._list_query(
@@ -87,6 +147,8 @@ class Invoices:
                 to=to,
                 externalId=externalId,
                 customerTaxId=customerTaxId,
+                type=type,
+                origin=origin,
                 limit=limit,
                 cursor=cursor,
             ),
@@ -101,9 +163,11 @@ class Invoices:
         to: Optional[str] = None,
         externalId: Optional[str] = None,
         customerTaxId: Optional[str] = None,
+        type: Optional[InvoiceType] = None,
+        origin: Optional[InvoiceOrigin] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
-    ) -> AsyncIterator[Invoice]:
+    ) -> AsyncIterator[Any]:
         """Yield every invoice across pages.
 
         Raises :class:`~corvo_nfse.CorvoApiError` on a page failure.
@@ -117,6 +181,8 @@ class Invoices:
                 to=to,
                 externalId=externalId,
                 customerTaxId=customerTaxId,
+                type=type,
+                origin=origin,
                 limit=limit,
                 cursor=cursor,
             ),
@@ -129,13 +195,23 @@ class Invoices:
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
+        """Status transitions of a note. For an NF-e or NFC-e the entries are
+        :class:`~corvo_nfse.types.models.NfeTimelineEntry` (oldest first, no pagination)."""
         return await self._t.list_page(
             f"/invoices/{invoice_id}/events",
             {"limit": limit, "cursor": cursor},
         )
 
-    async def pdf(self, invoice_id: str) -> Result[DownloadedFile]:
-        return await self._t.request_raw("GET", f"/invoices/{invoice_id}/pdf")
+    async def pdf(
+        self, invoice_id: str, *, layout: Optional[Literal["80mm", "a4"]] = None
+    ) -> Result[DownloadedFile]:
+        """The PDF (DANFSe, DANFE or DANFCE). ``layout`` is for a NFC-e only: ``80mm`` (default) or ``a4``.
+
+        ``409`` ``DOCUMENTS_NOT_READY`` until the documents are ready.
+        """
+        return await self._t.request_raw(
+            "GET", f"/invoices/{invoice_id}/pdf", query={"layout": layout}
+        )
 
     async def xml(self, invoice_id: str) -> Result[DownloadedFile]:
         return await self._t.request_raw("GET", f"/invoices/{invoice_id}/xml")
@@ -191,15 +267,93 @@ class Invoices:
         """Resolve invoices in ``manual_review`` (up to 100): retry or discard. Answers ``202``."""
         return await self._t.request("POST", "/invoices/review", json=params)
 
-    async def cancel(self, invoice_id: str, params: InvoiceCancelParams) -> Result[Invoice]:
+    async def cancel(
+        self, invoice_id: str, params: Union[InvoiceCancelParams, NfeCancelParams]
+    ) -> Result[InvoiceDocument]:
         """Cancel an invoice.
 
         A queued invoice is cancelled at once (``status == "cancelled"``); an authorized one moves to
         ``cancelling`` while the cancellation is processed, and a processing one stays ``processing``
         with ``cancellationRequestedAt`` set. Call :meth:`get` later: ``cancelled`` when done, or back
         to ``authorized`` with ``lastErrorCode`` when the cancellation was rejected.
+
+        For an NF-e or NFC-e send ``{"justification": "..."}`` (15 to 255 characters): the answer is
+        ``202`` with the note in ``cancelling`` and the webhook ``nfe.document.cancelled`` (or
+        ``nfce.document.cancelled``) comes when the SEFAZ registers it. A NFC-e should be cancelled
+        within 30 minutes of the authorization.
         """
-        return await self._t.request("POST", f"/invoices/{invoice_id}/cancel", json=params)
+        return await self._t.request("POST", f"/invoices/{seg(invoice_id)}/cancel", json=params)
+
+    async def resubmit(self, invoice_id: str, params: NfeInvoiceParams) -> Result[NfeAccepted]:
+        """Correct and send a ``rejected`` NF-e again (same body as :meth:`create`).
+
+        It keeps the number and draws a new key. Answers ``202`` (``queued``); the same body again
+        answers ``200`` with ``replayed: True``. Any other state answers ``409 NFE_INVALID_STATE``.
+        """
+        return await self._t.request("PUT", f"/invoices/{seg(invoice_id)}", json=params)
+
+    async def discard(self, invoice_id: str) -> Result[Nfe]:
+        """Give up a ``rejected`` NF-e: it ends ``discarded`` and its number becomes a gap to inutilize."""
+        return await self._t.request("POST", f"/invoices/{seg(invoice_id)}/discard")
+
+    async def sync(self, invoice_id: str) -> Result[Nfe]:
+        """Ask the SEFAZ about an NF-e in ``reconciliation_required`` or ``manual_review`` by its key."""
+        return await self._t.request("POST", f"/invoices/{seg(invoice_id)}/sync")
+
+    async def correct(self, invoice_id: str, params: NfeCorrectionParams) -> Result[NfeEvent]:
+        """Send a correction letter (CC-e) for an authorized NF-e (15 to 1000 characters).
+
+        Answers ``202`` with the event in ``pending``; the result comes by the webhook
+        ``nfe.document.corrected`` and in :meth:`events`. A NFC-e has no correction letter
+        (``INVOICE_OPERATION_NOT_SUPPORTED``).
+        """
+        return await self._t.request(
+            "POST", f"/invoices/{seg(invoice_id)}/corrections", json=params
+        )
+
+    async def create_inutilization(
+        self,
+        params: NfeInutilizationParams,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> Result[NfeInutilization]:
+        """Void a range of NF-e or NFC-e numbers that will never be used (``type`` ``nfe`` or ``nfce``).
+
+        Answers ``202`` with the request in ``pending``; ``200`` with ``replayed: True`` for a
+        repeated ``idempotency_key``. It cannot be undone.
+        """
+        return await self._t.request(
+            "POST", "/invoices/inutilizations", json=params, idempotency_key=idempotency_key
+        )
+
+    async def list_inutilizations(
+        self,
+        type: Literal["nfe", "nfce"],
+        *,
+        companyId: Optional[str] = None,
+        status: Optional[Literal["pending", "homologada", "rejected"]] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> Result[Dict[str, Any]]:
+        """One page of the inutilization requests of ``type``."""
+        return await self._t.list_page(
+            "/invoices/inutilizations",
+            {
+                "type": type,
+                "companyId": companyId,
+                "status": status,
+                "limit": limit,
+                "cursor": cursor,
+            },
+        )
+
+    async def number_gaps(
+        self, type: Literal["nfe", "nfce"], *, companyId: Optional[str] = None
+    ) -> Result[List[NfeNumberGap]]:
+        """The skipped numbers (gaps) of the NF-e or NFC-e series, per company."""
+        return await self._t.request(
+            "GET", "/invoices/number-gaps", query={"type": type, "companyId": companyId}
+        )
 
     @staticmethod
     def _list_query(
@@ -210,6 +364,8 @@ class Invoices:
         to: Optional[str] = None,
         externalId: Optional[str] = None,
         customerTaxId: Optional[str] = None,
+        type: Optional[InvoiceType] = None,
+        origin: Optional[InvoiceOrigin] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -220,6 +376,8 @@ class Invoices:
             "to": to,
             "externalId": externalId,
             "customerTaxId": customerTaxId,
+            "type": type,
+            "origin": origin,
             "limit": limit,
             "cursor": cursor,
         }

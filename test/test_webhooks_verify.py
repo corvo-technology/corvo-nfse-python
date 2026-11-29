@@ -44,9 +44,21 @@ def test_missing_or_empty_inputs() -> None:
 
 
 def test_webhook_events_constant() -> None:
-    assert len(WEBHOOK_EVENTS) == 12
+    assert len(WEBHOOK_EVENTS) == 42
     assert "nfse.invoice.authorized" in WEBHOOK_EVENTS
     assert "nfse.invoice.fiscal_discrepancy" in WEBHOOK_EVENTS
     assert "nfse.invoice.cancelled" in WEBHOOK_EVENTS
     assert "nfse.invoice.cancellation_rejected" in WEBHOOK_EVENTS
     assert "webhook.test" not in WEBHOOK_EVENTS
+
+
+def test_webhook_events_cover_nfe_and_nfce() -> None:
+    for event in (
+        "nfe.document.authorized",
+        "nfe.document.corrected",
+        "nfe.inutilization.completed",
+        "nfe.contingency.entered",
+        "nfce.document.cancelled",
+        "nfce.contingency.deadline_near",
+    ):
+        assert event in WEBHOOK_EVENTS

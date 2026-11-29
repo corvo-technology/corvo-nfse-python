@@ -16,6 +16,8 @@ from ..types.webhook import (
     WebhookWithSecret,
 )
 
+DeliveryStatus = Literal["pending", "sent", "delayed", "failed", "manual_retry"]
+
 
 class Deliveries:
     def __init__(self, transport: Transport) -> None:
@@ -24,21 +26,38 @@ class Deliveries:
     async def list(
         self,
         *,
-        hours: Optional[int] = None,
+        hours: Optional[float] = None,
         environment: Optional[Literal["test", "live"]] = None,
+        invoice_id: Optional[str] = None,
+        document_id: Optional[str] = None,
+        event_type: Optional[str] = None,
+        status: Optional[DeliveryStatus] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
         return await self._t.list_page(
             "/webhooks/deliveries",
-            self._query(hours=hours, environment=environment, limit=limit, cursor=cursor),
+            self._query(
+                hours=hours,
+                environment=environment,
+                invoice_id=invoice_id,
+                document_id=document_id,
+                event_type=event_type,
+                status=status,
+                limit=limit,
+                cursor=cursor,
+            ),
         )
 
     def iterate(
         self,
         *,
-        hours: Optional[int] = None,
+        hours: Optional[float] = None,
         environment: Optional[Literal["test", "live"]] = None,
+        invoice_id: Optional[str] = None,
+        document_id: Optional[str] = None,
+        event_type: Optional[str] = None,
+        status: Optional[DeliveryStatus] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
     ) -> AsyncIterator[WebhookDelivery]:
@@ -48,13 +67,22 @@ class Deliveries:
         """
         return self._t.iterate(
             "/webhooks/deliveries",
-            self._query(hours=hours, environment=environment, limit=limit, cursor=cursor),
+            self._query(
+                hours=hours,
+                environment=environment,
+                invoice_id=invoice_id,
+                document_id=document_id,
+                event_type=event_type,
+                status=status,
+                limit=limit,
+                cursor=cursor,
+            ),
         )
 
     async def stats(
         self,
         *,
-        hours: Optional[int] = None,
+        hours: Optional[float] = None,
         environment: Optional[Literal["test", "live"]] = None,
     ) -> Result[WebhookDeliveryStats]:
         query: Dict[str, Any] = {"hours": hours, "environment": environment}
@@ -66,14 +94,22 @@ class Deliveries:
     @staticmethod
     def _query(
         *,
-        hours: Optional[int] = None,
+        hours: Optional[float] = None,
         environment: Optional[Literal["test", "live"]] = None,
+        invoice_id: Optional[str] = None,
+        document_id: Optional[str] = None,
+        event_type: Optional[str] = None,
+        status: Optional[DeliveryStatus] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
     ) -> Dict[str, Any]:
         return {
             "hours": hours,
             "environment": environment,
+            "invoice_id": invoice_id,
+            "document_id": document_id,
+            "event_type": event_type,
+            "status": status,
             "limit": limit,
             "cursor": cursor,
         }

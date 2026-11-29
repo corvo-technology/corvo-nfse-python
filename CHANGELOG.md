@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+Follows the public API contract 0.4.0 ([openapi.json](https://corvo.tech/openapi.json), 111 operations).
+
+### Added
+
+- NF-e (model 55) and NFC-e (model 65) on the shared routes: `invoices.create`, `calculate`, `get`, `list(type=...)`, `events`, `cancel`, `pdf(layout=...)` take `type` `nfse` | `nfe` | `nfce` (`all` in the list). New request and response types: `NfeInvoiceParams`, `NfceInvoiceParams`, `NfseInvoiceParams`, `InvoiceIssueParams`, `ProductCalculateParams`, `Nfe`, `NfeAccepted`, `NfceOfflineAccepted`, `NfeItem` (ncm, cfop, csosn, pCredSN, discount, freight, insurance, other), `NfeRecipient`, `NfceRecipient`, `NfeAddress`, `NfePayment`, `NfcePayment`, `NfceCard`, `NfeTotals`, `NfeEvent`, `NfeTimelineEntry`, `InvoiceSummary`, `InvoiceDocument` (`Invoice` or `Nfe`) and the `NfeStatus` literal.
+- 17 new operations: `invoices.validate`, `get_by_external_id`, `resubmit`, `discard`, `sync`, `correct` (correction letter, CC-e), `create_inutilization`, `list_inutilizations`, `number_gaps`; `companies.get_nfe_settings` and `update_nfe_settings`; `dps_sequence.check` and `confirm`; `integration_operations.list_pending`, `get`, `resolve` and `ignore`.
+- New filters: `invoices.list/iterate(type=, origin=)`, `schedules.list/iterate/list_runs/iterate_runs(type=)`, `service_favorites.list(kind=)` (saved products), `webhooks.deliveries.list/iterate(invoice_id=, document_id=, event_type=, status=)`; `hours` accepts a fraction.
+- `WEBHOOK_EVENTS` has the 42 events of the contract (`nfe.document.*`, `nfce.document.*`, `nfe.inutilization.*`, `nfce.inutilization.*`, `nfe.contingency.*`, `nfce.contingency.deadline_near`).
+- `ImportEmitParams` is now the contract's `EmitImport`.
+
+### Changed
+
+- Type annotations only (the runtime is the same): `invoices.get`, `invoices.cancel` and `invoices.get_by_external_id` return `InvoiceDocument` (`Invoice` or `Nfe`), because an NF-e or NFC-e answers on the same route. With mypy, narrow with `"type" in data` (an NFS-e has no `type`). `invoices.cancel` also takes `{"justification": ...}` for an NF-e or NFC-e.
+- `invoices.get` now percent-encodes the id in the path.
+- `spec/openapi.json` and the generated models follow contract 0.4.0; `scripts/gen_models.py` writes the contract version in the header.
+
+### Breaking
+
+None.
+
 ## 0.3.0
 
 Follows the public API contract 0.3.0 ([openapi.json](https://corvo.tech/openapi.json), 94 operations).

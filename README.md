@@ -1,6 +1,6 @@
 # corvo-nfse
 
-**The Python SDK for the [Corvo](https://corvo.tech) NFS-e API.** Register companies, calculate taxes, issue Brazilian service invoices (NFS-e), follow them by webhook and download the PDF and XML, from Python 3.10+.
+**The Python SDK for the [Corvo](https://corvo.tech) NFS-e API.** Register companies, calculate taxes, issue Brazilian service invoices (NFS-e), goods invoices (NF-e) and consumer invoices (NFC-e), follow them by webhook and download the PDF and XML, from Python 3.10+.
 
 - **Async-first** on `httpx`, fully typed (`py.typed`, `mypy --strict` clean). Library only, no CLI.
 - **Result-style errors.** API, network and timeout failures return `(None, error)`: a `CorvoApiError` carrying the server's stable `code`, the HTTP `status`, the `request_id`, field-level `details` and `retry_after`.
@@ -8,7 +8,7 @@
 - **Safe retries.** Issuing an invoice and sending an email accept an idempotency key.
 - **Webhook signature check** in constant time.
 
-Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 0.3.0) is <https://corvo.tech/openapi.json>; a copy lives in [`spec/openapi.json`](spec/openapi.json) and a test checks that every one of its 94 operations has an SDK method.
+Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 0.4.0) is <https://corvo.tech/openapi.json>; a copy lives in [`spec/openapi.json`](spec/openapi.json) and a test checks that every one of its 111 operations has an SDK method.
 
 ## Install
 
@@ -174,6 +174,65 @@ for result in batch["results"] if batch else []:
 
 The route allows 10 batches per minute per tenant (`429` with `Retry-After`).
 
+## NF-e and NFC-e
+
+NF-e (goods, model 55) and NFC-e (sale to the final consumer, model 65) use the same routes as the NFS-e: pick the kind with `type` (`"nfse"` when left out). They work in homologation only for now: use a `corvo_test_` key (a live key answers `NFE_PRODUCTION_DISABLED`). Corvo does not calculate the taxes of goods: you inform `cfop`, `ncm` and `csosn` (and `pCredSN` for CSOSN 101).
+
+```python
+# 1. Fill the company once (state registration, series, CSOSN default).
+settings, error = await corvo.companies.update_nfe_settings(
+    company_id, {"stateRegistration": "123456789012", "defaultCsosn": "102"}
+)
+
+nfe = {
+    "type": "nfe",
+    "companyId": company_id,
+    "externalId": "order-42",
+    "recipient": {
+        "taxId": "11222333000181",
+        "name": "Cliente Ltda",
+        "indIeDest": 9,  # 1 contributor, 2 exempt, 9 non-contributor
+        "address": {
+            "street": "Rua A", "number": "10", "district": "Centro",
+            "zip": "01001000", "cityCode": "3550308", "city": "Sao Paulo", "state": "SP",
+        },
+    },
+    "items": [
+        {
+            "code": "1", "description": "Camiseta", "ncm": "61091000", "cfop": "5102",
+            "unit": "UN", "quantity": 2, "unitPrice": 50,
+            # optional: csosn, pCredSN, discount, freight, insurance, other
+        }
+    ],
+    "payments": [{"tPag": "01", "amount": 100}],  # NFC-e: "card" is allowed for tPag 03, 04, 17
+}
+
+# 2. Estimate, then dry-run everything (nothing is saved, sent or charged).
+calc, error = await corvo.invoices.calculate(nfe)  # warnings: [{"code", "message"}]
+check, error = await corvo.invoices.validate(nfe, include_xml=False)  # 422 NFE_VALIDATION_FAILED lists every issue
+
+# 3. Issue (202 queued) and follow it by webhook (nfe.document.*) or by polling.
+accepted, error = await corvo.invoices.create(nfe, idempotency_key="order-42")
+note, error = await corvo.invoices.get(accepted["id"])  # note["type"] == "nfe", with "accessKey", "status"...
+
+# 4. Cancel (justification: 15 to 255 characters) or send a correction letter (CC-e, NF-e only).
+await corvo.invoices.cancel(note["id"], {"justification": "Pedido cancelado pelo cliente"})
+letter, error = await corvo.invoices.correct(
+    note["id"], {"correction": "Corrigir o endereço de entrega para Rua das Flores, 20"}
+)
+```
+
+A NFC-e takes `items`, `payments`, an optional `recipient` (`taxId`, `name`, `email`, `address`; the CPF or CNPJ is required above the state limit) and `indPres` (1 in person, 4 delivery, 5 outside). It can be cancelled within 30 minutes of the authorization and has no correction letter (`INVOICE_OPERATION_NOT_SUPPORTED`). When the SEFAZ is out the NFC-e is issued off-line by itself: `create` answers `201` with `status == "contingency_pending"`, the `qrCode` and the signed XML.
+
+Find a note by your own reference, whatever its type (`404` when none, `409` `EXTERNAL_ID_AMBIGUOUS` when more than one; the matches are in `error.details[0]["matches"]`):
+
+```python
+note, error = await corvo.invoices.get_by_external_id("order-42")
+page, error = await corvo.invoices.list(type="all", externalId="order-42")  # nfse | nfe | nfce | all
+```
+
+Other NF-e routes: `resubmit` (fix and send a `rejected` NF-e again, keeping its number), `discard` (give up a rejected NF-e), `sync` (ask the SEFAZ by the key), `number_gaps("nfe")` and `create_inutilization({...})` to void skipped numbers, `list_inutilizations("nfe")`, `companies.get_nfe_settings(id, check="sefaz")`, `service_favorites.list(company_id, kind="product")` for saved products, and `schedules.list(type="nfe")` for scheduled NF-e. `invoices.pdf(id, layout="a4")` picks the NFC-e sheet (`80mm` is the default).
+
 ## Cancel an invoice
 
 ```python
@@ -277,22 +336,22 @@ Every contract operation (`operationId`) has a method; `test/test_contract_cover
 
 | Namespace | Operations |
 | --- | --- |
-| `corvo.companies` | `create`, `get`, `update`, `remove`, `list`, `iterate` |
+| `corvo.companies` | `create`, `get`, `update`, `remove`, `list`, `iterate`, `get_nfe_settings`, `update_nfe_settings` |
 | `corvo.certificates` | `upload`, `list`, `remove` |
-| `corvo.dps_sequence` | `get`, `set` |
+| `corvo.dps_sequence` | `get`, `set`, `check`, `confirm` |
 | `corvo.fiscal_profiles` | `list`, `upsert`, `approve` |
 | `corvo.service_tax_profiles` | `list`, `create`, `update`, `remove`, `approve` |
 | `corvo.service_favorites` | `list`, `create`, `remove` |
 | `corvo.accountant_package` | `get`, `update`, `send`, `list_sends` |
 | `corvo.invoice_package` | `summary`, `download` |
-| `corvo.invoices` | `create`, `create_batch`, `calculate`, `get`, `list`, `iterate`, `events`, `pdf`, `xml`, `download_url`, `send_email`, `cancel`, `substitute`, `overview`, `review` |
+| `corvo.invoices` | `create`, `create_batch`, `calculate`, `get`, `list`, `iterate`, `events`, `pdf`, `xml`, `download_url`, `send_email`, `cancel`, `substitute`, `overview`, `review`, `validate`, `get_by_external_id`, `resubmit`, `discard`, `sync`, `correct`, `create_inutilization`, `list_inutilizations`, `number_gaps` |
 | `corvo.schedules` | `list`, `iterate`, `get`, `update`, `pause`, `resume`, `cancel`, `list_runs`, `iterate_runs` |
 | `corvo.imports` | `start`, `list`, `get`, `emit`, `list_rows`, `iterate_rows`, `update_row`, `discard`, `download_template`, `download_errors` |
 | `corvo.customers` | `search`, `iterate`, `get`, `update`, `remove` |
 | `corvo.cnpj` | `lookup` |
 | `corvo.integrations` | `list_providers` |
 | `corvo.integration_connections` | `create`, `list`, `get`, `validate`, `update_credentials`, `activate`, `pause`, `disconnect`, `list_rules`, `replace_rules`, `list_events`, `list_operations` |
-| `corvo.integration_operations` | `complete_customer`, `retry` |
+| `corvo.integration_operations` | `complete_customer`, `retry`, `list_pending`, `get`, `resolve`, `ignore` |
 | `corvo.webhooks` | `create`, `remove`, `test`, `list`, `iterate`, `.deliveries.list`, `.deliveries.iterate`, `.deliveries.stats`, `.deliveries.retry` |
 | `corvo.credits` | `balance`, `plans`, `history`, `iterate_history`, `preview_purchase` |
 | `corvo.billing` | `plan`, `usage` |
