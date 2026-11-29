@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = json.loads((ROOT / "spec" / "openapi.json").read_text())
 SCHEMAS: Dict[str, Any] = SPEC["components"]["schemas"]
+VERSION: str = SPEC["info"]["version"]
 
 classes: Dict[str, str] = {}  # name -> source, insertion ordered
 aliases: Dict[str, str] = {}
@@ -175,7 +176,7 @@ def main() -> None:
 
     for n in list(classes):
         visit(n)
-    out = '''"""Wire models for the Corvo public API, generated from ``spec/openapi.json`` (contract 0.3.0).
+    out = f'''"""Wire models for the Corvo public API, generated from ``spec/openapi.json`` (contract {VERSION}).
 
 Do not edit by hand: run ``python scripts/gen_models.py``. Field names are the wire names
 (camelCase, except billing, schedules and imports, which the API answers in snake_case).

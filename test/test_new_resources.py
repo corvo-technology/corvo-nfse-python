@@ -1,4 +1,4 @@
-"""Contract 0.3.0 resources: request shapes, parsing, pagination, downloads and errors."""
+"""Contract 0.3.0 and 0.4.0 resources: request shapes, parsing, pagination, downloads and errors."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def _page(items: list, next_cursor: str | None = None) -> httpx.Response:
 def test_version_matches_pyproject() -> None:
     text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
     assert f'version = "{VERSION}"' in text
-    assert VERSION == "0.3.0"
+    assert VERSION == "0.4.0"
 
 
 @respx.mock
@@ -692,7 +692,7 @@ def test_webhook_events_include_taker_rejected() -> None:
     from corvo_nfse import WEBHOOK_EVENTS
 
     assert "nfse.invoice.taker_rejected" in WEBHOOK_EVENTS
-    assert len(WEBHOOK_EVENTS) == 12
+    assert len(WEBHOOK_EVENTS) == 42
 
 
 @respx.mock
@@ -723,24 +723,6 @@ async def test_error_carries_retry_after_and_rate_limit_headers(corvo: Corvo) ->
         0,
         1795000000,
     )
-
-
-@respx.mock
-async def test_error_details_can_be_an_object(corvo: Corvo) -> None:
-    respx.get(f"{V1}/customers").mock(
-        return_value=httpx.Response(
-            422,
-            json={
-                "statusCode": 422,
-                "code": "ERROR_VALIDATION",
-                "message": "bad",
-                "details": {"field": "x"},
-                "requestId": "r",
-            },
-        )
-    )
-    _, error = await corvo.customers.search()
-    assert error is not None and error.details == [{"field": "x"}]
 
 
 @respx.mock

@@ -1,4 +1,4 @@
-"""Webhook wire types and the 12 event names you can subscribe to.
+"""Webhook wire types and the 42 event names you can subscribe to (NFS-e, NF-e and NFC-e).
 
 ``webhook.test`` is only sent by ``webhooks.test()`` and cannot be subscribed.
 
@@ -27,6 +27,36 @@ WEBHOOK_EVENTS = (
     "nfse.invoice.cancelled",
     "nfse.invoice.cancellation_rejected",
     "nfse.invoice.taker_rejected",
+    "nfe.document.authorized",
+    "nfe.document.rejected",
+    "nfe.document.denied",
+    "nfe.document.failed",
+    "nfe.document.reconciliation_required",
+    "nfe.document.manual_review",
+    "nfe.document.documents_ready",
+    "nfe.document.email_sent",
+    "nfe.document.email_failed",
+    "nfe.document.cancelled",
+    "nfe.document.cancellation_rejected",
+    "nfe.document.corrected",
+    "nfe.inutilization.completed",
+    "nfe.inutilization.rejected",
+    "nfce.document.authorized",
+    "nfce.document.rejected",
+    "nfce.document.denied",
+    "nfce.document.failed",
+    "nfce.document.reconciliation_required",
+    "nfce.document.manual_review",
+    "nfce.document.documents_ready",
+    "nfce.document.email_sent",
+    "nfce.document.email_failed",
+    "nfce.document.cancelled",
+    "nfce.document.cancellation_rejected",
+    "nfce.inutilization.completed",
+    "nfce.inutilization.rejected",
+    "nfce.contingency.deadline_near",
+    "nfe.contingency.entered",
+    "nfe.contingency.exited",
 )
 
 WebhookEvent = models.WebhookEventType

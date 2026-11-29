@@ -7,7 +7,9 @@ from typing import Any, Dict, List, Optional
 from ..error import Result
 from ..transport import Transport, seg
 from ..types.company import (
+    DpsNumberingCheck,
     DpsSequence,
+    DpsSequenceConfirmParams,
     DpsSequenceSetParams,
     FiscalProfile,
     FiscalProfileUpsertParams,
@@ -31,6 +33,24 @@ class DpsSequences:
         """
         return await self._t.request(
             "PUT", f"/companies/{seg(company_id)}/dps-sequence", json=params
+        )
+
+    async def check(self, company_id: str) -> Result[DpsNumberingCheck]:
+        """Ask the government whether the next DPS numbers (up to 20 in a row) were already used.
+
+        It only reads. ``503`` ``DPS_NUMBERING_CHECK_UNAVAILABLE`` means no answer: try again later.
+        """
+        return await self._t.request("POST", f"/companies/{seg(company_id)}/dps-sequence/check")
+
+    async def confirm(
+        self, company_id: str, params: Optional[DpsSequenceConfirmParams] = None
+    ) -> Result[DpsSequence]:
+        """Mark the numbering as checked. With ``lastNumber`` it first moves the numbering forward.
+
+        Error ``DPS_NUMBER_BELOW_CURRENT`` when the number is lower than the current one.
+        """
+        return await self._t.request(
+            "POST", f"/companies/{seg(company_id)}/dps-sequence/confirm", json=params or {}
         )
 
 
