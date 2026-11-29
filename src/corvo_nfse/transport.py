@@ -324,8 +324,6 @@ class Transport:
         details: list[Dict[str, Any]]
         if isinstance(raw_details, list):
             details = [part for part in raw_details if isinstance(part, dict)]
-        elif isinstance(raw_details, dict):
-            details = [raw_details]  # the contract allows an object as well as a list
         else:
             details = []
         request_id = body.get("requestId") or response.headers.get("X-Request-Id")

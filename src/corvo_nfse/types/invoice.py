@@ -108,6 +108,7 @@ InvoiceEvent = models.InvoiceEvent
 InvoiceDownloadUrl = models.InvoiceDownloadUrl
 InvoiceEmailResult = models.InvoiceEmailRequest
 InvoiceCalculation = models.InvoiceCalculation
+ProductCalculation = models.ProductCalculation
 InvoiceOverview = models.InvoiceOverview
 InvoicePackageSummary = models.PackageSummary
 FiscalPortalStatus = models.PortalStatus

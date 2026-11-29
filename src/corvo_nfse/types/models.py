@@ -50,12 +50,17 @@ class _ApiErrorRequired(TypedDict):
 
 class ApiErrorDetailsVariant1Item(TypedDict, total=False):
     code: str
+    createdAt: str
     field: str
+    id: str
     message: str
+    status: str
+    type: Literal["nfse", "nfe", "nfce"]
 
 
 class ApiError(_ApiErrorRequired, total=False):
-    # Extra data. For `ERROR_VALIDATION`: a list of `{ field, code, message }`.
+    # Extra data. For `ERROR_VALIDATION`: a list of `{ field, code, message }`. For
+    # `ERROR_EXTERNAL_ID_AMBIGUOUS`: a list of `{ id, type, status, createdAt }`, one per note.
     details: Union[Dict[str, Any], List[ApiErrorDetailsVariant1Item]]
     # Short HTTP label, for example `Not Found`.
     error: str
@@ -229,6 +234,11 @@ class CalculationTrace(_CalculationTraceRequired, total=False):
     reason: str
 
 
+class CalculationWarning(TypedDict):
+    code: str
+    message: str
+
+
 class _CancelInvoiceRequired(TypedDict):
     reason: Literal["issue_error", "service_not_provided", "other"]
 
@@ -381,6 +391,12 @@ class ConfirmDpsNumbering(TypedDict, total=False):
     # Optional. The last DPS number already used: the next note takes the following one. Omit it
     # to keep the numbering as it is.
     lastNumber: int
+
+
+class CorrectNfe(TypedDict):
+    # The correction to consider: 15 to 1000 characters (`CORRECTION_LENGTH`). It cannot change
+    # values, taxes, the parties or the dates.
+    correction: str
 
 
 class _CreateCompanyRequired(TypedDict):
@@ -921,6 +937,14 @@ class IntegrationRuleInput(_IntegrationRuleInputRequired, total=False):
     allowAnonymousCustomer: bool
     cancelOnRefund: bool
     externalProductId: Optional[str]
+
+
+class InutilizeNfe(TypedDict):
+    companyId: str
+    series: float
+    start: float
+    end: float
+    justification: str
 
 
 class _InvoiceRequired(TypedDict):
@@ -1857,6 +1881,56 @@ class _ProductCalculateRequestRequired(TypedDict):
 
 class ProductCalculateRequest(_ProductCalculateRequestRequired, total=False):
     recipient: CalculateRecipient
+
+
+class _ProductCalculationItemsItemIcmsSnRequired(TypedDict):
+    csosn: str
+
+
+class ProductCalculationItemsItemIcmsSn(_ProductCalculationItemsItemIcmsSnRequired, total=False):
+    # Credit rate, CSOSN 101 only.
+    pCredSN: str
+    # Credit amount, CSOSN 101 only.
+    vCredICMSSN: str
+
+
+class ProductCalculationItemsItemApproximateTaxes(TypedDict):
+    federal: str
+    state: str
+    municipal: str
+    total: str
+    percent: str
+    source: Literal["IBPT"]
+    version: str
+
+
+class ProductCalculationItemsItem(TypedDict):
+    nItem: int
+    # Item amount, 2 decimal places.
+    vProd: str
+    # Approximate taxes of the item (Lei 12.741/2012): the value you sent, or the IBPT total; null
+    # when unknown.
+    vTotTrib: Optional[str]
+    icmsSn: ProductCalculationItemsItemIcmsSn
+    approximateTaxes: Optional[ProductCalculationItemsItemApproximateTaxes]
+    # The IBS/CBS group of the item; null while the NF-e does not require it.
+    ibsCbs: Optional[Dict[str, Any]]
+    warnings: List[CalculationWarning]
+
+
+class ProductCalculationTotals(TypedDict):
+    vProd: str
+    vTotTrib: Optional[str]
+    vTotTribPercent: Optional[str]
+    vCredICMSSN: str
+    ibsCbs: Optional[Dict[str, Any]]
+
+
+class ProductCalculation(TypedDict):
+    items: List[ProductCalculationItemsItem]
+    totals: ProductCalculationTotals
+    # Warnings that belong to no single item.
+    warnings: List[CalculationWarning]
 
 
 class PurchasePreview(TypedDict):

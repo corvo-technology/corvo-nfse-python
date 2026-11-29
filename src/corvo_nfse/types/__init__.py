@@ -161,6 +161,7 @@ from .invoice import (
     NfeValidation,
     NfseInvoiceParams,
     ProductCalculateParams,
+    ProductCalculation,
 )
 from .webhook import (
     WEBHOOK_EVENTS,
@@ -310,6 +311,7 @@ __all__ = [
     "PlanPrice",
     "PlanRecommendation",
     "ProductCalculateParams",
+    "ProductCalculation",
     "QuotaStatus",
     "SavedCustomer",
     "Schedule",

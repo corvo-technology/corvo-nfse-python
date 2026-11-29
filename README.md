@@ -224,7 +224,7 @@ letter, error = await corvo.invoices.correct(
 
 A NFC-e takes `items`, `payments`, an optional `recipient` (`taxId`, `name`, `email`, `address`; the CPF or CNPJ is required above the state limit) and `indPres` (1 in person, 4 delivery, 5 outside). It can be cancelled within 30 minutes of the authorization and has no correction letter (`INVOICE_OPERATION_NOT_SUPPORTED`). When the SEFAZ is out the NFC-e is issued off-line by itself: `create` answers `201` with `status == "contingency_pending"`, the `qrCode` and the signed XML.
 
-Find a note by your own reference, whatever its type (`404` when none, `409` `EXTERNAL_ID_AMBIGUOUS` when more than one; the matches are in `error.details[0]["matches"]`):
+Find a note by your own reference, whatever its type (`404` when none, `409` `EXTERNAL_ID_AMBIGUOUS` when more than one; the matches are the list `error.details`, each `{id, type, status, createdAt}`):
 
 ```python
 note, error = await corvo.invoices.get_by_external_id("order-42")

@@ -4,6 +4,11 @@
 
 Follows the public API contract 0.4.0 ([openapi.json](https://corvo.tech/openapi.json), 111 operations).
 
+### Changed
+
+- `invoices.calculate` for products (`type` `nfe` or `nfce`) is typed as `ProductCalculation`; the NFS-e body keeps `InvoiceCalculation`.
+- `409 EXTERNAL_ID_AMBIGUOUS` of `get_by_external_id`: `error.details` is the list of matches (`{id, type, status, createdAt}`). An object in `details` is no longer wrapped into a list.
+
 ### Added
 
 - NF-e (model 55) and NFC-e (model 65) on the shared routes: `invoices.create`, `calculate`, `get`, `list(type=...)`, `events`, `cancel`, `pdf(layout=...)` take `type` `nfse` | `nfe` | `nfce` (`all` in the list). New request and response types: `NfeInvoiceParams`, `NfceInvoiceParams`, `NfseInvoiceParams`, `InvoiceIssueParams`, `ProductCalculateParams`, `Nfe`, `NfeAccepted`, `NfceOfflineAccepted`, `NfeItem` (ncm, cfop, csosn, pCredSN, discount, freight, insurance, other), `NfeRecipient`, `NfceRecipient`, `NfeAddress`, `NfePayment`, `NfcePayment`, `NfceCard`, `NfeTotals`, `NfeEvent`, `NfeTimelineEntry`, `InvoiceSummary`, `InvoiceDocument` (`Invoice` or `Nfe`) and the `NfeStatus` literal.

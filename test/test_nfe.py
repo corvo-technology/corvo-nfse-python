@@ -133,6 +133,38 @@ async def test_calculate_nfe_and_nfce(corvo: Corvo) -> None:
 
 
 @respx.mock
+async def test_calculate_products_returns_the_product_calculation(corvo: Corvo) -> None:
+    calc = {
+        "items": [
+            {
+                "nItem": 1,
+                "vProd": "10.00",
+                "vTotTrib": None,
+                "icmsSn": {"csosn": "101", "pCredSN": "1.25", "vCredICMSSN": "0.13"},
+                "approximateTaxes": None,
+                "ibsCbs": None,
+                "warnings": [],
+            }
+        ],
+        "totals": {
+            "vProd": "10.00",
+            "vTotTrib": None,
+            "vTotTribPercent": None,
+            "vCredICMSSN": "0.13",
+            "ibsCbs": None,
+        },
+        "warnings": [{"code": "X", "message": "y"}],
+    }
+    respx.post(f"{V1}/invoices/calculate").mock(
+        return_value=httpx.Response(200, json={"data": calc})
+    )
+    data, error = await corvo.invoices.calculate({"type": "nfe", "companyId": "c_1", "items": []})
+    assert error is None and data is not None
+    assert data["items"][0]["icmsSn"]["csosn"] == "101"
+    assert data["totals"]["vCredICMSSN"] == "0.13"
+
+
+@respx.mock
 async def test_validate_sends_include_xml_and_reports_all_problems(corvo: Corvo) -> None:
     route = respx.post(f"{V1}/invoices/validate").mock(
         return_value=httpx.Response(
@@ -203,13 +235,27 @@ async def test_get_by_external_id_found_missing_and_ambiguous(corvo: Corvo) -> N
                 "statusCode": 409,
                 "code": "EXTERNAL_ID_AMBIGUOUS",
                 "message": "many",
-                "details": {"matches": [{"id": "a", "type": "nfe"}, {"id": "b", "type": "nfse"}]},
+                "details": [
+                    {
+                        "id": "a",
+                        "type": "nfe",
+                        "status": "authorized",
+                        "createdAt": "2026-11-01T10:00:00Z",
+                    },
+                    {
+                        "id": "b",
+                        "type": "nfse",
+                        "status": "issued",
+                        "createdAt": "2026-11-02T10:00:00Z",
+                    },
+                ],
             },
         )
     )
     data, error = await corvo.invoices.get_by_external_id("dup")
     assert data is None and error is not None
-    assert error.code == "EXTERNAL_ID_AMBIGUOUS" and len(error.details[0]["matches"]) == 2
+    assert error.code == "EXTERNAL_ID_AMBIGUOUS" and [d["id"] for d in error.details] == ["a", "b"]
+    assert error.details[0]["status"] == "authorized"
 
 
 @respx.mock

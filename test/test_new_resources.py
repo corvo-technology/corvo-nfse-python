@@ -726,24 +726,6 @@ async def test_error_carries_retry_after_and_rate_limit_headers(corvo: Corvo) ->
 
 
 @respx.mock
-async def test_error_details_can_be_an_object(corvo: Corvo) -> None:
-    respx.get(f"{V1}/customers").mock(
-        return_value=httpx.Response(
-            422,
-            json={
-                "statusCode": 422,
-                "code": "ERROR_VALIDATION",
-                "message": "bad",
-                "details": {"field": "x"},
-                "requestId": "r",
-            },
-        )
-    )
-    _, error = await corvo.customers.search()
-    assert error is not None and error.details == [{"field": "x"}]
-
-
-@respx.mock
 async def test_path_segments_are_escaped(corvo: Corvo) -> None:
     route = respx.get(url__regex=r".*/customers/.*").mock(
         return_value=httpx.Response(200, json={"data": {}})

@@ -7,7 +7,7 @@ discard, sync, correct, create_inutilization, list_inutilizations, number_gaps.
 
 from __future__ import annotations
 
-from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Union
+from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Union, overload
 
 from ..error import Result
 from ..transport import DownloadedFile, Transport, seg
@@ -15,7 +15,6 @@ from ..types.invoice import (
     Invoice,
     InvoiceBatchItem,
     InvoiceBatchSummary,
-    InvoiceCalculateParams,
     InvoiceCalculation,
     InvoiceCancelParams,
     InvoiceCreateParams,
@@ -42,6 +41,8 @@ from ..types.invoice import (
     NfeNumberGap,
     NfeValidateParams,
     NfeValidation,
+    ProductCalculateParams,
+    ProductCalculation,
 )
 
 
@@ -85,14 +86,22 @@ class Invoices:
         """
         return await self._t.request("POST", "/invoices/batches", json={"invoices": invoices})
 
+    @overload
+    async def calculate(self, params: ProductCalculateParams) -> Result[ProductCalculation]: ...
+
+    @overload
+    async def calculate(self, params: InvoiceCreateParams) -> Result[InvoiceCalculation]: ...
+
     async def calculate(
-        self, params: Union[InvoiceCalculateParams, InvoiceCreateParams]
-    ) -> Result[InvoiceCalculation]:
+        self,
+        params: Union[ProductCalculateParams, InvoiceCreateParams],
+    ) -> Result[Any]:
         """Estimate the taxes of an invoice without issuing, storing or charging anything.
 
         A fiscal gap is not an error: the result has ``status == "blocked"``. With
-        ``params["type"]`` ``"nfe"`` or ``"nfce"`` (a ``ProductCalculateRequest``) the answer is the
-        calculation of the goods.
+        ``params["type"]`` ``"nfe"`` or ``"nfce"`` (a ``ProductCalculateParams``) the answer is a
+        ``ProductCalculation`` (items with ``icmsSn``, ``approximateTaxes``, ``ibsCbs``, ``warnings``
+        and ``totals``) instead of the NFS-e ``InvoiceCalculation``.
         """
         return await self._t.request("POST", "/invoices/calculate", json=params)
 
@@ -115,7 +124,7 @@ class Invoices:
     async def get_by_external_id(self, external_id: str) -> Result[InvoiceDocument]:
         """Find a note by the ``externalId`` you sent, across NFS-e, NF-e and NFC-e.
 
-        ``404`` when none has it; ``409`` ``EXTERNAL_ID_AMBIGUOUS`` (``details.matches``) when more
+        ``404`` when none has it; ``409`` ``EXTERNAL_ID_AMBIGUOUS`` (``error.details`` lists the matches: ``{id, type, status, createdAt}``) when more
         than one does.
         """
         return await self._t.request("GET", f"/invoices/external/{seg(external_id)}")
