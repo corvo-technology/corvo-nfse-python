@@ -34,6 +34,7 @@ class Deliveries:
         status: Optional[DeliveryStatus] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
         return await self._t.list_page(
             "/webhooks/deliveries",
@@ -47,6 +48,7 @@ class Deliveries:
                 limit=limit,
                 cursor=cursor,
             ),
+            workspace_id=workspace_id,
         )
 
     def iterate(
@@ -60,6 +62,7 @@ class Deliveries:
         status: Optional[DeliveryStatus] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> AsyncIterator[WebhookDelivery]:
         """Yield every delivery across pages.
 
@@ -77,6 +80,7 @@ class Deliveries:
                 limit=limit,
                 cursor=cursor,
             ),
+            workspace_id=workspace_id,
         )
 
     async def stats(
@@ -84,12 +88,19 @@ class Deliveries:
         *,
         hours: Optional[float] = None,
         environment: Optional[Literal["test", "live"]] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[WebhookDeliveryStats]:
         query: Dict[str, Any] = {"hours": hours, "environment": environment}
-        return await self._t.request("GET", "/webhooks/deliveries/stats", query=query)
+        return await self._t.request(
+            "GET", "/webhooks/deliveries/stats", query=query, workspace_id=workspace_id
+        )
 
-    async def retry(self, delivery_id: str) -> Result[WebhookRetried]:
-        return await self._t.request("POST", f"/webhooks/deliveries/{delivery_id}/retry")
+    async def retry(
+        self, delivery_id: str, *, workspace_id: Optional[str] = None
+    ) -> Result[WebhookRetried]:
+        return await self._t.request(
+            "POST", f"/webhooks/deliveries/{delivery_id}/retry", workspace_id=workspace_id
+        )
 
     @staticmethod
     def _query(
@@ -121,27 +132,47 @@ class Webhooks:
         self.deliveries = Deliveries(transport)
 
     async def list(
-        self, *, limit: Optional[int] = None, cursor: Optional[str] = None
+        self,
+        *,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
-        return await self._t.list_page("/webhooks", {"limit": limit, "cursor": cursor})
+        return await self._t.list_page(
+            "/webhooks", {"limit": limit, "cursor": cursor}, workspace_id=workspace_id
+        )
 
     def iterate(
-        self, *, limit: Optional[int] = None, cursor: Optional[str] = None
+        self,
+        *,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> AsyncIterator[Webhook]:
         """Yield every webhook config across pages.
 
         Raises :class:`~corvo_nfse.CorvoApiError` on a page failure.
         """
-        return self._t.iterate("/webhooks", {"limit": limit, "cursor": cursor})
+        return self._t.iterate(
+            "/webhooks", {"limit": limit, "cursor": cursor}, workspace_id=workspace_id
+        )
 
-    async def create(self, params: WebhookCreateParams) -> Result[WebhookWithSecret]:
+    async def create(
+        self, params: WebhookCreateParams, *, workspace_id: Optional[str] = None
+    ) -> Result[WebhookWithSecret]:
         """Create a webhook. The ``secret`` is returned once, at creation."""
-        return await self._t.request("POST", "/webhooks", json=params)
+        return await self._t.request("POST", "/webhooks", json=params, workspace_id=workspace_id)
 
-    async def remove(self, webhook_id: str) -> Result[Dict[str, bool]]:
+    async def remove(
+        self, webhook_id: str, *, workspace_id: Optional[str] = None
+    ) -> Result[Dict[str, bool]]:
         """Delete a webhook. Webhooks created with a key belong to that key's environment."""
-        return await self._t.request("DELETE", f"/webhooks/{webhook_id}")
+        return await self._t.request("DELETE", f"/webhooks/{webhook_id}", workspace_id=workspace_id)
 
-    async def test(self, webhook_id: str) -> Result[WebhookTestResult]:
+    async def test(
+        self, webhook_id: str, *, workspace_id: Optional[str] = None
+    ) -> Result[WebhookTestResult]:
         """Send a ``webhook.test`` event. ``sent`` is ``False`` (with ``error``) when the destination failed."""
-        return await self._t.request("POST", f"/webhooks/{webhook_id}/test")
+        return await self._t.request(
+            "POST", f"/webhooks/{webhook_id}/test", workspace_id=workspace_id
+        )

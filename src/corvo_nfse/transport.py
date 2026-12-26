@@ -7,6 +7,7 @@ here — ``unwrap()`` (modes ``data`` / ``data+props`` / ``none``) and
 
 from __future__ import annotations
 
+import copy
 import re
 from dataclasses import dataclass, field
 from typing import (
@@ -33,6 +34,18 @@ DEFAULT_PREFIX = "v1"
 DEFAULT_TIMEOUT = 30.0
 
 _FILENAME_RE = re.compile(r'filename="([^"]+)"')
+
+WORKSPACE_HEADER = "Corvo-Workspace"
+# First path segment of the routes whose contract does not list the header. The API answers 400
+# to it on /workspaces*; /plans and /health need no key.
+_NO_WORKSPACE_ROOTS = frozenset({"workspaces", "plans", "health"})
+
+
+def check_workspace_id(workspace_id: str) -> str:
+    """Refuse an empty id: leaving the header out would act on the key's own workspace."""
+    if not isinstance(workspace_id, str) or not workspace_id.strip():
+        raise ValueError("Corvo: workspace_id must be a non-empty string")
+    return workspace_id
 
 
 @dataclass
@@ -96,7 +109,10 @@ class Transport:
         prefix: str = DEFAULT_PREFIX,
         timeout: float = DEFAULT_TIMEOUT,
         client: Optional[httpx.AsyncClient] = None,
+        workspace_id: Optional[str] = None,
     ) -> None:
+        self._workspace_id = None if workspace_id is None else check_workspace_id(workspace_id)
+        self._owns_pool = True
         self._timeout = timeout
         self._client = client if client is not None else httpx.AsyncClient(timeout=timeout)
         cleaned_prefix = (prefix or "").strip("/")
@@ -116,8 +132,26 @@ class Transport:
     def client(self) -> httpx.AsyncClient:
         return self._client
 
+    def with_workspace(self, workspace_id: str) -> Transport:
+        """A view bound to ``workspace_id`` that shares this connection pool and key."""
+        bound = copy.copy(self)
+        bound._workspace_id = check_workspace_id(workspace_id)
+        bound._owns_pool = False
+        return bound
+
     async def aclose(self) -> None:
-        await self._client.aclose()
+        if self._owns_pool:
+            await self._client.aclose()
+
+    def _request_headers(self, path: str, workspace_id: Optional[str]) -> Dict[str, str]:
+        headers = dict(self._headers)
+        if path.split("/")[1] in _NO_WORKSPACE_ROOTS:
+            return headers
+        if workspace_id is not None:
+            headers[WORKSPACE_HEADER] = check_workspace_id(workspace_id)
+        elif self._workspace_id is not None:
+            headers[WORKSPACE_HEADER] = self._workspace_id
+        return headers
 
     async def request(
         self,
@@ -128,8 +162,9 @@ class Transport:
         query: Optional[Query] = None,
         idempotency_key: Optional[str] = None,
         unwrap: Unwrap = "data",
+        workspace_id: Optional[str] = None,
     ) -> Result[Any]:
-        headers = dict(self._headers)
+        headers = self._request_headers(path, workspace_id)
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
         params = {k: v for k, v in (query or {}).items() if v is not None} or None
@@ -150,6 +185,7 @@ class Transport:
         data: Any = None,
         query: Optional[Query] = None,
         unwrap: Unwrap = "data",
+        workspace_id: Optional[str] = None,
     ) -> Result[Any]:
         # httpx sets the multipart Content-Type boundary itself; we never set it.
         params = {k: v for k, v in (query or {}).items() if v is not None} or None
@@ -159,7 +195,7 @@ class Transport:
             files=files,
             data=data,
             params=params,
-            headers=dict(self._headers),
+            headers=self._request_headers(path, workspace_id),
         )
         if error is not None:
             return (None, error)
@@ -172,10 +208,14 @@ class Transport:
         path: str,
         *,
         query: Optional[Query] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[DownloadedFile]:
         params = {k: v for k, v in (query or {}).items() if v is not None} or None
         response, error = await self._send(
-            method, f"{self._base}{path}", params=params, headers=dict(self._headers)
+            method,
+            f"{self._base}{path}",
+            params=params,
+            headers=self._request_headers(path, workspace_id),
         )
         if error is not None:
             return (None, error)
@@ -197,9 +237,12 @@ class Transport:
         self,
         path: str,
         query: Optional[Query] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
         """Fetch one list page as ``{ data, pagination }`` (wire pass-through)."""
-        raw, error = await self.request("GET", path, query=query, unwrap="none")
+        raw, error = await self.request(
+            "GET", path, query=query, unwrap="none", workspace_id=workspace_id
+        )
         if error is not None:
             return (None, error)
         body = raw if isinstance(raw, dict) else {}
@@ -210,6 +253,7 @@ class Transport:
         self,
         path: str,
         query: Optional[Query] = None,
+        workspace_id: Optional[str] = None,
     ) -> AsyncIterator[Any]:
         """Walk cursor pages, yielding items.
 
@@ -223,7 +267,7 @@ class Transport:
             page_query = dict(base_query)
             if cursor is not None:
                 page_query["cursor"] = cursor
-            page, error = await self.list_page(path, page_query)
+            page, error = await self.list_page(path, page_query, workspace_id)
             if error is not None:
                 raise error
             assert page is not None  # list_page returns (None, error) only on failure.

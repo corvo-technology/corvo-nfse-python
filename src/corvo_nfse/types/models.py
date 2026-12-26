@@ -1,4 +1,4 @@
-"""Wire models for the Corvo public API, generated from ``spec/openapi.json`` (contract 0.6.0).
+"""Wire models for the Corvo public API, generated from ``spec/openapi.json`` (contract 0.7.0).
 
 Do not edit by hand: run ``python scripts/gen_models.py``. Field names are the wire names
 (camelCase, except billing, schedules and imports, which the API answers in snake_case).
@@ -669,6 +669,18 @@ class CreateWebhookConfig(TypedDict):
     events: List[Literal["nfse.invoice.authorized", "nfse.invoice.rejected", "nfse.invoice.failed", "nfse.invoice.reconciliation_required", "nfse.invoice.manual_review", "nfse.invoice.documents_ready", "nfse.invoice.email_sent", "nfse.invoice.email_failed", "nfse.invoice.fiscal_discrepancy", "nfse.invoice.cancelled", "nfse.invoice.cancellation_rejected", "nfse.invoice.taker_rejected", "nfe.document.authorized", "nfe.document.rejected", "nfe.document.denied", "nfe.document.failed", "nfe.document.reconciliation_required", "nfe.document.manual_review", "nfe.document.documents_ready", "nfe.document.email_sent", "nfe.document.email_failed", "nfe.document.cancelled", "nfe.document.cancellation_rejected", "nfe.document.corrected", "nfe.inutilization.completed", "nfe.inutilization.rejected", "nfce.document.authorized", "nfce.document.rejected", "nfce.document.denied", "nfce.document.failed", "nfce.document.reconciliation_required", "nfce.document.manual_review", "nfce.document.documents_ready", "nfce.document.email_sent", "nfce.document.email_failed", "nfce.document.cancelled", "nfce.document.cancellation_rejected", "nfce.inutilization.completed", "nfce.inutilization.rejected", "nfce.contingency.deadline_near", "nfe.contingency.entered", "nfe.contingency.exited"]]
 
 
+class _CreateWorkspaceRequired(TypedDict):
+    name: str
+
+
+class CreateWorkspace(_CreateWorkspaceRequired, total=False):
+    # Your own reference for the workspace (printable characters), unique among the workspaces of
+    # your plan
+    externalId: str
+    # Notes per billing period; absent or null = no limit
+    monthlyLimit: Optional[int]
+
+
 class CreditBalance(TypedDict):
     # Notes available: plan notes left plus loose notes.
     balance: int
@@ -695,7 +707,7 @@ class CreditTransaction(_CreditTransactionRequired, total=False):
     planIdSnapshot: str
     relatedTransactionId: str
     reservedInvoiceId: str
-    source: Literal["subscription", "avulso", "bonus"]
+    source: Literal["subscription", "avulso", "bonus", "shared"]
     unitPriceCentsApplied: int
 
 
@@ -2298,7 +2310,9 @@ class _QuotaStatusRequired(TypedDict):
 
 class QuotaStatus(_QuotaStatusRequired, total=False):
     # Why `canEmit` is false.
-    reason: Literal["no_credits", "daily_limit_exceeded", "company_limit_exceeded", "plan_blocked"]
+    reason: Literal["no_credits", "daily_limit_exceeded", "company_limit_exceeded", "plan_blocked", "workspace_limit_reached"]
+    # Present when the workspace spends the notes of another workspace; the figures are its own.
+    shared: bool
 
 
 class _RecurrenceOptionsRequired(TypedDict):
@@ -2752,6 +2766,15 @@ class UpdateTenantSettings(TypedDict, total=False):
     proxyMode: bool
 
 
+class UpdateWorkspace(TypedDict, total=False):
+    # Your own reference for the workspace (printable characters), unique among the workspaces of
+    # your plan
+    externalId: str
+    # Notes per billing period; absent = unchanged, null removes the limit
+    monthlyLimit: Optional[int]
+    name: str
+
+
 class _UpsertFiscalProfileRequired(TypedDict):
     # Tax regime for the new validity period.
     taxRegime: Literal["MEI", "SIMPLES_NACIONAL", "LUCRO_PRESUMIDO", "LUCRO_REAL", "OUTRO_REGIME", "UNKNOWN"]
@@ -2807,9 +2830,27 @@ class WebhookDelivery(_WebhookDeliveryRequired, total=False):
     invoiceId: str
     lastError: str
     nextRetryAt: str
-    payload: Dict[str, Any]
+    payload: WebhookEvent
     responseBody: str
     statusCode: int
+    # Only on a delivery to your webhooks for an event of a workspace that uses your plan: that
+    # workspace.
+    workspaceId: str
+
+
+class _WebhookEventRequired(TypedDict):
+    id: str
+    # One of `WebhookEventType`, or `webhook.test`.
+    type: str
+    environment: Literal["test", "live"]
+    createdAt: str
+    data: Dict[str, Any]
+
+
+class WebhookEvent(_WebhookEventRequired, total=False):
+    # The workspace where the event happened. Always sent; absent only on events stored before
+    # contract 0.7.0.
+    workspaceId: str
 
 
 class WebhookRetried(TypedDict):
@@ -2854,6 +2895,43 @@ class WithholdingRates(TypedDict, total=False):
     inss: str
     irrf: str
     pis: str
+
+
+class Workspace(TypedDict):
+    # Send it in the `Corvo-Workspace` header.
+    id: str
+    name: str
+    # Your own reference.
+    externalId: Optional[str]
+    # Notes per billing period; null = no limit.
+    monthlyLimit: Optional[int]
+    # Notes used in the current billing period.
+    used: int
+    # Notes left under `monthlyLimit`; null without a limit.
+    remaining: Optional[int]
+    createdAt: str
+
+
+class WorkspaceUsageReport(TypedDict):
+    periodStart: str
+    periodEnd: str
+    # Notes of the plan in the period; null with the key of a workspace that uses another one.
+    included: Optional[int]
+    # Notes used in the period, all rows together.
+    used: int
+    remaining: Optional[int]
+    workspaces: List[WorkspaceUsageRow]
+
+
+class WorkspaceUsageRow(TypedDict):
+    id: str
+    name: str
+    externalId: Optional[str]
+    monthlyLimit: Optional[int]
+    used: int
+    remaining: Optional[int]
+    # True for the workspace of the plan itself.
+    isPrincipal: bool
 
 
 

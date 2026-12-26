@@ -59,7 +59,11 @@ WEBHOOK_EVENTS = (
     "nfe.contingency.exited",
 )
 
+#: The name of an event. For the body a delivery carries, see :data:`WebhookEventEnvelope`.
 WebhookEvent = models.WebhookEventType
+#: The body of a webhook: ``id``, ``type``, ``environment``, ``createdAt``, ``data`` and
+#: ``workspaceId`` (the workspace where it happened; absent on events stored before contract 0.7.0).
+WebhookEventEnvelope = models.WebhookEvent
 
 Environment = Literal["test", "live"]
 

@@ -8,7 +8,7 @@
 - **Safe retries.** Issuing an invoice and sending an email accept an idempotency key.
 - **Webhook signature check** in constant time.
 
-Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 0.6.0) is <https://corvo.tech/openapi.json>; a copy lives in [`spec/openapi.json`](spec/openapi.json) and a test checks that every one of its 123 operations has an SDK method.
+Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 0.7.0) is <https://corvo.tech/openapi.json>; a copy lives in [`spec/openapi.json`](spec/openapi.json) and a test checks that every one of its 128 operations has an SDK method.
 
 ## Install
 
@@ -289,6 +289,51 @@ page, error = await corvo.companies.list(proxy_status="problem")  # power of att
 
 Enum values and error codes can grow: compare the ones you know and keep a fallback branch.
 
+## Workspaces: one per client of your system
+
+A workspace keeps one client's companies and notes apart from the others, and they all use your plan. You need an active paid plan (with a test key too: `ERROR_WORKSPACE_PLAN_REQUIRED` otherwise) and a `full_access` key.
+
+```python
+# 1. Create the workspace of your client and store its id next to your record of them.
+workspace, error = await corvo.workspaces.create(
+    {"name": "Cliente Exemplo", "externalId": "cliente-42", "monthlyLimit": 100},
+    idempotency_key="cliente-42",
+)  # the same externalId or key answers the same workspace; no API key is created
+if workspace is None:
+    raise error
+save_workspace_id("cliente-42", workspace["id"])  # your own storage
+
+# 2. Issue for that client: per call, or with a client bound to the workspace.
+acme = corvo.with_workspace(workspace["id"])  # same key and connection pool
+company, error = await acme.companies.create(
+    {
+        "legalName": "Empresa Exemplo Ltda",
+        "taxId": "11222333000181",
+        "taxRegime": "MEI",
+        "municipalityCode": "3550308",
+    }
+)
+invoice, error = await corvo.invoices.create(
+    {
+        "companyTaxId": "11222333000181",
+        "service": {"description": "Consultoria"},
+        "amount": 150.5,
+        "competenceDate": "2026-12-25",
+    },
+    idempotency_key="order-44",
+    workspace_id=workspace["id"],
+)
+
+# 3. Read the usage of the billing period.
+report, error = await corvo.workspaces.usage()
+for row in report["workspaces"] if report else []:
+    print(row["name"], row["used"], row["monthlyLimit"], row["remaining"])
+```
+
+`workspace_id` can be set on the client (`Corvo(workspace_id=...)`), per call, or with `with_workspace(id)`; a per-call value wins. It is never sent to `workspaces.*`, `plans.*` or `health.*`. Without it the request is about the workspace of the key. Anything that belongs to another workspace answers `404`.
+
+`corvo.workspaces.update(id, {"monthlyLimit": None})` removes the monthly limit; leaving the key out keeps it. Webhook events carry `workspaceId` (typed as `WebhookEventEnvelope`), and the webhooks of the workspace that pays also receive the events of the others.
+
 ## Cancel an invoice
 
 ```python
@@ -392,6 +437,7 @@ Every contract operation (`operationId`) has a method; `test/test_contract_cover
 
 | Namespace | Operations |
 | --- | --- |
+| `corvo.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `usage` |
 | `corvo.companies` | `create`, `create_batch`, `get`, `update`, `remove`, `list`, `iterate`, `get_nfe_settings`, `update_nfe_settings` |
 | `corvo.certificates` | `upload`, `list`, `remove`, `list_office`, `iterate_office`, `upload_office`, `replace_office`, `remove_office` |
 | `corvo.settings` | `get`, `update` |
@@ -434,12 +480,13 @@ Changing plans, checkout and the billing portal exist only in the dashboard, so 
 | `timeout` | none | `30.0` seconds |
 | `allow_insecure_http` | none | `False` (`http://` only for loopback and private hosts) |
 | `http_client` | none | an internal `httpx.AsyncClient` |
+| `workspace_id` | none | none (the workspace of the key) |
 
 ## Behavior
 
 - **Auth.** Every request sends `X-API-Key` and a `User-Agent` of `corvo-nfse-python/<version>`. Keys are `corvo_test_...` or `corvo_live_...` and belong to one account and environment; the key decides the environment.
 - **Responses.** Single resources and list items come back as the API's `data`; lists add `pagination`.
-- **Errors.** Network failures, timeouts, non-2xx responses and malformed JSON all return a `CorvoApiError`. `code` is an open string (the API's `ERROR_*` codes and a few others such as `NO_PLAN_ASSIGNED`), falling back to `http_<status>`; `rate_limit` holds the `X-RateLimit-*` headers when sent; transport failures use `network_error`, `timeout` and `invalid_json`. On `429`, `retry_after` holds the seconds to wait.
+- **Errors.** Network failures, timeouts, non-2xx responses and malformed JSON all return a `CorvoApiError`. `code` is an open string (the API's `ERROR_*` codes and a few others such as `NO_PLAN_ASSIGNED`), falling back to `http_<status>`; `rate_limit` holds the `X-RateLimit-*` headers when sent; transport failures use `network_error`, `timeout` and `invalid_json`. On `429`, `retry_after` holds the seconds to wait; the SDK does not retry by itself. The limit is 300 requests per minute per key and workspace, up to 1200 per minute per key.
 
 ## Development
 

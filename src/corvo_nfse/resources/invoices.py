@@ -55,6 +55,7 @@ class Invoices:
         params: Union[InvoiceIssueParams, InvoiceCreateParams],
         *,
         idempotency_key: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[InvoiceCreateResult]:
         """Issue an invoice, or schedule one. Answers ``202``.
 
@@ -76,10 +77,16 @@ class Invoices:
         ``"company_id" in data``) to tell them apart.
         """
         return await self._t.request(
-            "POST", "/invoices", json=params, idempotency_key=idempotency_key
+            "POST",
+            "/invoices",
+            json=params,
+            idempotency_key=idempotency_key,
+            workspace_id=workspace_id,
         )
 
-    async def create_batch(self, invoices: List[InvoiceBatchItem]) -> Result[InvoiceBatchSummary]:
+    async def create_batch(
+        self, invoices: List[InvoiceBatchItem], *, workspace_id: Optional[str] = None
+    ) -> Result[InvoiceBatchSummary]:
         """Issue 1 to 50 invoices in one call, for one company or several.
 
         Items are checked one by one: valid ones are saved together, invalid ones come back
@@ -87,17 +94,25 @@ class Invoices:
         the rejected ones and send them again. Send an ``idempotencyKey`` per item: the
         ``Idempotency-Key`` header is not used by this route.
         """
-        return await self._t.request("POST", "/invoices/batches", json={"invoices": invoices})
+        return await self._t.request(
+            "POST", "/invoices/batches", json={"invoices": invoices}, workspace_id=workspace_id
+        )
 
     @overload
-    async def calculate(self, params: ProductCalculateParams) -> Result[ProductCalculation]: ...
+    async def calculate(
+        self, params: ProductCalculateParams, *, workspace_id: Optional[str] = None
+    ) -> Result[ProductCalculation]: ...
 
     @overload
-    async def calculate(self, params: InvoiceCreateParams) -> Result[InvoiceCalculation]: ...
+    async def calculate(
+        self, params: InvoiceCreateParams, *, workspace_id: Optional[str] = None
+    ) -> Result[InvoiceCalculation]: ...
 
     async def calculate(
         self,
         params: Union[ProductCalculateParams, InvoiceCreateParams],
+        *,
+        workspace_id: Optional[str] = None,
     ) -> Result[Any]:
         """Estimate the taxes of an invoice without issuing, storing or charging anything.
 
@@ -106,10 +121,16 @@ class Invoices:
         ``ProductCalculation`` (items with ``icmsSn``, ``approximateTaxes``, ``ibsCbs``, ``warnings``
         and ``totals``) instead of the NFS-e ``InvoiceCalculation``.
         """
-        return await self._t.request("POST", "/invoices/calculate", json=params)
+        return await self._t.request(
+            "POST", "/invoices/calculate", json=params, workspace_id=workspace_id
+        )
 
     async def validate(
-        self, params: NfeValidateParams, *, include_xml: Optional[bool] = None
+        self,
+        params: NfeValidateParams,
+        *,
+        include_xml: Optional[bool] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[NfeValidation]:
         """Dry-run of an NF-e or NFC-e (same body as :meth:`create`): nothing is saved or sent.
 
@@ -117,20 +138,32 @@ class Invoices:
         as a ``422`` error with every issue in ``details`` (``NFE_VALIDATION_FAILED``).
         """
         return await self._t.request(
-            "POST", "/invoices/validate", json=params, query={"includeXml": include_xml}
+            "POST",
+            "/invoices/validate",
+            json=params,
+            query={"includeXml": include_xml},
+            workspace_id=workspace_id,
         )
 
-    async def get(self, invoice_id: str) -> Result[InvoiceDocument]:
+    async def get(
+        self, invoice_id: str, *, workspace_id: Optional[str] = None
+    ) -> Result[InvoiceDocument]:
         """One note. An NF-e or NFC-e carries ``type`` (``"nfe"`` / ``"nfce"``); an NFS-e has none."""
-        return await self._t.request("GET", f"/invoices/{seg(invoice_id)}")
+        return await self._t.request(
+            "GET", f"/invoices/{seg(invoice_id)}", workspace_id=workspace_id
+        )
 
-    async def get_by_external_id(self, external_id: str) -> Result[InvoiceDocument]:
+    async def get_by_external_id(
+        self, external_id: str, *, workspace_id: Optional[str] = None
+    ) -> Result[InvoiceDocument]:
         """Find a note by the ``externalId`` you sent, across NFS-e, NF-e and NFC-e.
 
         ``404`` when none has it; ``409`` ``EXTERNAL_ID_AMBIGUOUS`` (``error.details`` lists the matches: ``{id, type, status, createdAt}``) when more
         than one does.
         """
-        return await self._t.request("GET", f"/invoices/external/{seg(external_id)}")
+        return await self._t.request(
+            "GET", f"/invoices/external/{seg(external_id)}", workspace_id=workspace_id
+        )
 
     async def list(
         self,
@@ -145,6 +178,7 @@ class Invoices:
         origin: Optional[InvoiceOrigin] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
         """One page of notes. ``type`` is ``nfse`` (default), ``nfe``, ``nfce`` or ``all``.
 
@@ -165,6 +199,7 @@ class Invoices:
                 limit=limit,
                 cursor=cursor,
             ),
+            workspace_id=workspace_id,
         )
 
     def iterate(
@@ -180,6 +215,7 @@ class Invoices:
         origin: Optional[InvoiceOrigin] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> AsyncIterator[Any]:
         """Yield every invoice across pages.
 
@@ -199,6 +235,7 @@ class Invoices:
                 limit=limit,
                 cursor=cursor,
             ),
+            workspace_id=workspace_id,
         )
 
     async def events(
@@ -207,33 +244,53 @@ class Invoices:
         *,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
         """Status transitions of a note. For an NF-e or NFC-e the entries are
         :class:`~corvo_nfse.types.models.NfeTimelineEntry` (oldest first, no pagination)."""
         return await self._t.list_page(
             f"/invoices/{invoice_id}/events",
             {"limit": limit, "cursor": cursor},
+            workspace_id=workspace_id,
         )
 
     async def pdf(
-        self, invoice_id: str, *, layout: Optional[Literal["80mm", "a4"]] = None
+        self,
+        invoice_id: str,
+        *,
+        layout: Optional[Literal["80mm", "a4"]] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[DownloadedFile]:
         """The PDF (DANFSe, DANFE or DANFCE). ``layout`` is for a NFC-e only: ``80mm`` (default) or ``a4``.
 
         ``409`` ``DOCUMENTS_NOT_READY`` until the documents are ready.
         """
         return await self._t.request_raw(
-            "GET", f"/invoices/{invoice_id}/pdf", query={"layout": layout}
+            "GET",
+            f"/invoices/{invoice_id}/pdf",
+            query={"layout": layout},
+            workspace_id=workspace_id,
         )
 
-    async def xml(self, invoice_id: str) -> Result[DownloadedFile]:
-        return await self._t.request_raw("GET", f"/invoices/{invoice_id}/xml")
+    async def xml(
+        self, invoice_id: str, *, workspace_id: Optional[str] = None
+    ) -> Result[DownloadedFile]:
+        return await self._t.request_raw(
+            "GET", f"/invoices/{invoice_id}/xml", workspace_id=workspace_id
+        )
 
     async def download_url(
-        self, invoice_id: str, format: Literal["pdf", "xml"] = "pdf"
+        self,
+        invoice_id: str,
+        format: Literal["pdf", "xml"] = "pdf",
+        *,
+        workspace_id: Optional[str] = None,
     ) -> Result[InvoiceDownloadUrl]:
         return await self._t.request(
-            "POST", f"/invoices/{invoice_id}/download-url", json={"format": format}
+            "POST",
+            f"/invoices/{invoice_id}/download-url",
+            json={"format": format},
+            workspace_id=workspace_id,
         )
 
     async def send_email(
@@ -242,6 +299,7 @@ class Invoices:
         *,
         email: Optional[str] = None,
         idempotency_key: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[InvoiceEmailResult]:
         """Request the invoice e-mail. ``email`` sends to another address than the customer's."""
         return await self._t.request(
@@ -249,6 +307,7 @@ class Invoices:
             f"/invoices/{invoice_id}/email",
             json={"email": email} if email else None,
             idempotency_key=idempotency_key,
+            workspace_id=workspace_id,
         )
 
     async def substitute(
@@ -257,6 +316,7 @@ class Invoices:
         params: InvoiceSubstituteParams,
         *,
         idempotency_key: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[Invoice]:
         """Replace an authorized invoice with a corrected one. Answers ``202`` with the new invoice.
 
@@ -268,20 +328,31 @@ class Invoices:
             f"/invoices/{seg(invoice_id)}/substitute",
             json=params,
             idempotency_key=idempotency_key,
+            workspace_id=workspace_id,
         )
 
     async def overview(
-        self, *, period: Optional[Literal["7d", "30d"]] = None
+        self, *, period: Optional[Literal["7d", "30d"]] = None, workspace_id: Optional[str] = None
     ) -> Result[InvoiceOverview]:
         """Counts and daily activity for the key's environment (``7d`` by default)."""
-        return await self._t.request("GET", "/invoices/overview", query={"period": period})
+        return await self._t.request(
+            "GET", "/invoices/overview", query={"period": period}, workspace_id=workspace_id
+        )
 
-    async def review(self, params: InvoiceReviewParams) -> Result[InvoiceReviewResult]:
+    async def review(
+        self, params: InvoiceReviewParams, *, workspace_id: Optional[str] = None
+    ) -> Result[InvoiceReviewResult]:
         """Resolve invoices in ``manual_review`` (up to 100): retry or discard. Answers ``202``."""
-        return await self._t.request("POST", "/invoices/review", json=params)
+        return await self._t.request(
+            "POST", "/invoices/review", json=params, workspace_id=workspace_id
+        )
 
     async def cancel(
-        self, invoice_id: str, params: Union[InvoiceCancelParams, NfeCancelParams]
+        self,
+        invoice_id: str,
+        params: Union[InvoiceCancelParams, NfeCancelParams],
+        *,
+        workspace_id: Optional[str] = None,
     ) -> Result[InvoiceDocument]:
         """Cancel an invoice.
 
@@ -295,25 +366,37 @@ class Invoices:
         ``nfce.document.cancelled``) comes when the SEFAZ registers it. A NFC-e should be cancelled
         within 30 minutes of the authorization.
         """
-        return await self._t.request("POST", f"/invoices/{seg(invoice_id)}/cancel", json=params)
+        return await self._t.request(
+            "POST", f"/invoices/{seg(invoice_id)}/cancel", json=params, workspace_id=workspace_id
+        )
 
-    async def resubmit(self, invoice_id: str, params: NfeInvoiceParams) -> Result[NfeAccepted]:
+    async def resubmit(
+        self, invoice_id: str, params: NfeInvoiceParams, *, workspace_id: Optional[str] = None
+    ) -> Result[NfeAccepted]:
         """Correct and send a ``rejected`` NF-e again (same body as :meth:`create`).
 
         It keeps the number and draws a new key. Answers ``202`` (``queued``); the same body again
         answers ``200`` with ``replayed: True``. Any other state answers ``409 NFE_INVALID_STATE``.
         """
-        return await self._t.request("PUT", f"/invoices/{seg(invoice_id)}", json=params)
+        return await self._t.request(
+            "PUT", f"/invoices/{seg(invoice_id)}", json=params, workspace_id=workspace_id
+        )
 
-    async def discard(self, invoice_id: str) -> Result[Nfe]:
+    async def discard(self, invoice_id: str, *, workspace_id: Optional[str] = None) -> Result[Nfe]:
         """Give up a ``rejected`` NF-e: it ends ``discarded`` and its number becomes a gap to inutilize."""
-        return await self._t.request("POST", f"/invoices/{seg(invoice_id)}/discard")
+        return await self._t.request(
+            "POST", f"/invoices/{seg(invoice_id)}/discard", workspace_id=workspace_id
+        )
 
-    async def sync(self, invoice_id: str) -> Result[Nfe]:
+    async def sync(self, invoice_id: str, *, workspace_id: Optional[str] = None) -> Result[Nfe]:
         """Ask the SEFAZ about an NF-e in ``reconciliation_required`` or ``manual_review`` by its key."""
-        return await self._t.request("POST", f"/invoices/{seg(invoice_id)}/sync")
+        return await self._t.request(
+            "POST", f"/invoices/{seg(invoice_id)}/sync", workspace_id=workspace_id
+        )
 
-    async def correct(self, invoice_id: str, params: NfeCorrectionParams) -> Result[NfeEvent]:
+    async def correct(
+        self, invoice_id: str, params: NfeCorrectionParams, *, workspace_id: Optional[str] = None
+    ) -> Result[NfeEvent]:
         """Send a correction letter (CC-e) for an authorized NF-e (15 to 1000 characters).
 
         Answers ``202`` with the event in ``pending``; the result comes by the webhook
@@ -321,7 +404,10 @@ class Invoices:
         (``INVOICE_OPERATION_NOT_SUPPORTED``).
         """
         return await self._t.request(
-            "POST", f"/invoices/{seg(invoice_id)}/corrections", json=params
+            "POST",
+            f"/invoices/{seg(invoice_id)}/corrections",
+            json=params,
+            workspace_id=workspace_id,
         )
 
     async def create_inutilization(
@@ -329,6 +415,7 @@ class Invoices:
         params: NfeInutilizationParams,
         *,
         idempotency_key: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[NfeInutilization]:
         """Void a range of NF-e or NFC-e numbers that will never be used (``type`` ``nfe`` or ``nfce``).
 
@@ -336,7 +423,11 @@ class Invoices:
         repeated ``idempotency_key``. It cannot be undone.
         """
         return await self._t.request(
-            "POST", "/invoices/inutilizations", json=params, idempotency_key=idempotency_key
+            "POST",
+            "/invoices/inutilizations",
+            json=params,
+            idempotency_key=idempotency_key,
+            workspace_id=workspace_id,
         )
 
     async def list_inutilizations(
@@ -347,6 +438,7 @@ class Invoices:
         status: Optional[Literal["pending", "homologada", "rejected"]] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[Dict[str, Any]]:
         """One page of the inutilization requests of ``type``."""
         return await self._t.list_page(
@@ -358,14 +450,22 @@ class Invoices:
                 "limit": limit,
                 "cursor": cursor,
             },
+            workspace_id=workspace_id,
         )
 
     async def number_gaps(
-        self, type: Literal["nfe", "nfce"], *, companyId: Optional[str] = None
+        self,
+        type: Literal["nfe", "nfce"],
+        *,
+        companyId: Optional[str] = None,
+        workspace_id: Optional[str] = None,
     ) -> Result[List[NfeNumberGap]]:
         """The skipped numbers (gaps) of the NF-e or NFC-e series, per company."""
         return await self._t.request(
-            "GET", "/invoices/number-gaps", query={"type": type, "companyId": companyId}
+            "GET",
+            "/invoices/number-gaps",
+            query={"type": type, "companyId": companyId},
+            workspace_id=workspace_id,
         )
 
     @staticmethod

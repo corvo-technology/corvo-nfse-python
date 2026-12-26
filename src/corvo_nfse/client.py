@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 from typing import Optional
 from urllib.parse import urlparse
@@ -34,6 +35,7 @@ from .resources import (
     ServiceTaxProfiles,
     Settings,
     Webhooks,
+    Workspaces,
 )
 from .transport import DEFAULT_BASE_URL, DEFAULT_PREFIX, DEFAULT_TIMEOUT, Transport, is_private_host
 
@@ -48,6 +50,11 @@ class Corvo:
 
         corvo = Corvo(api_key="corvo_live_xxx")  # or CORVO_API_KEY env
         companies, error = await corvo.companies.list(limit=10)
+
+    ``workspace_id`` sends ``Corvo-Workspace`` in every call whose route accepts it; the per-call
+    ``workspace_id=`` overrides it, and :meth:`with_workspace` binds another client to one::
+
+        acme = corvo.with_workspace(workspace["id"])  # same key and connection pool
 
     Usage as an async context manager closes the underlying HTTP client::
 
@@ -64,6 +71,7 @@ class Corvo:
         timeout: float = DEFAULT_TIMEOUT,
         allow_insecure_http: bool = False,
         http_client: Optional[httpx.AsyncClient] = None,
+        workspace_id: Optional[str] = None,
     ) -> None:
         resolved_key = api_key or os.environ.get(_ENV_API_KEY)
         if not resolved_key:
@@ -87,8 +95,12 @@ class Corvo:
             prefix=prefix,
             timeout=timeout,
             client=http_client,
+            workspace_id=workspace_id,
         )
-        t = self._transport
+        self._mount(self._transport)
+
+    def _mount(self, t: Transport) -> None:
+        self._transport = t
         self.accountant_package = AccountantPackage(t)
         self.billing = Billing(t)
         self.certificates = Certificates(t)
@@ -114,6 +126,17 @@ class Corvo:
         self.service_tax_profiles = ServiceTaxProfiles(t)
         self.settings = Settings(t)
         self.webhooks = Webhooks(t)
+        self.workspaces = Workspaces(t)
+
+    def with_workspace(self, workspace_id: str) -> Corvo:
+        """A client bound to ``workspace_id``, sharing this one's key and connection pool.
+
+        This client does not change. Closing the bound client leaves the pool open: close the
+        original one.
+        """
+        bound = copy.copy(self)
+        bound._mount(self._transport.with_workspace(workspace_id))
+        return bound
 
     @property
     def base_url(self) -> str:
@@ -121,7 +144,7 @@ class Corvo:
         return self._transport.base_url
 
     async def aclose(self) -> None:
-        """Close the underlying HTTP connection pool (unless one was injected)."""
+        """Close the underlying HTTP connection pool (a no-op on a :meth:`with_workspace` client)."""
         await self._transport.aclose()
 
     async def __aenter__(self) -> Corvo:
