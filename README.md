@@ -8,7 +8,7 @@
 - **Safe retries.** Issuing an invoice and sending an email accept an idempotency key.
 - **Webhook signature check** in constant time.
 
-Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 0.4.0) is <https://corvo.tech/openapi.json>; a copy lives in [`spec/openapi.json`](spec/openapi.json) and a test checks that every one of its 111 operations has an SDK method.
+Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 0.6.0) is <https://corvo.tech/openapi.json>; a copy lives in [`spec/openapi.json`](spec/openapi.json) and a test checks that every one of its 123 operations has an SDK method.
 
 ## Install
 
@@ -233,6 +233,62 @@ page, error = await corvo.invoices.list(type="all", externalId="order-42")  # nf
 
 Other NF-e routes: `resubmit` (fix and send a `rejected` NF-e again, keeping its number), `discard` (give up a rejected NF-e), `sync` (ask the SEFAZ by the key), `number_gaps("nfe")` and `create_inutilization({...})` to void skipped numbers, `list_inutilizations("nfe")`, `companies.get_nfe_settings(id, check="sefaz")`, `service_favorites.list(company_id, kind="product")` for saved products, and `schedules.list(type="nfe")` for scheduled NF-e. `invoices.pdf(id, layout="a4")` picks the NFC-e sheet (`80mm` is the default).
 
+### Sale on a marketplace (NF-e)
+
+Save the platforms you sell on once, then send `intermediary` in the NF-e. `indPres` is the buyer presence; with an `intermediary` and no `indPres` it is 2 (internet).
+
+```python
+await corvo.nfe_marketplaces.save(
+    company_id,
+    {"name": "Loja Exemplo", "cnpj": "11.222.333/0001-81", "storeId": "minha-loja"},
+)  # the same CNPJ updates the saved one
+platforms, error = await corvo.nfe_marketplaces.list(company_id)
+
+accepted, error = await corvo.invoices.create(
+    {**nfe, "intermediary": {"cnpj": "11222333000181", "id": "minha-loja"}},
+    idempotency_key="order-43",
+)
+```
+
+## Yearly MEI limit
+
+```python
+limit, error = await corvo.mei_limit.get(company_id, year=2026)
+if limit and limit["applicable"]:
+    print(limit["status"], limit["percentUsed"], limit["remaining"])  # ok | near | exceeded | ...
+
+await corvo.mei_limit.set_manual_revenue(company_id, {"year": 2026, "amount": 12500.5})
+```
+
+## Office mode (accountants)
+
+One office certificate issues for many companies, each granting a power of attorney. The mode is off by default.
+
+```python
+settings, error = await corvo.settings.update({"proxyMode": True})  # ERROR_PROXY_MODE_UNAVAILABLE
+
+with open("escritorio.pfx", "rb") as fh:
+    office, error = await corvo.certificates.upload_office(fh.read(), password="...")
+if office is None:
+    raise error
+
+batch, error = await corvo.companies.create_batch(  # up to 100 CNPJs
+    [{"cnpj": "11222333000181", "aliquota": "6.54"}], certificate_id=office["id"]
+)
+for row in batch["results"] if batch else []:
+    if row["status"] == "error":
+        print(row["cnpj"], row.get("code"), row.get("message"))
+
+async for certificate in corvo.certificates.iterate_office():
+    print(certificate["holderName"], certificate["companiesCount"])
+
+page, error = await corvo.companies.list(proxy_status="problem")  # power of attorney refused
+```
+
+`certificates.replace_office(id, file, password)` swaps a certificate and moves its companies; `certificates.remove_office(id)` removes one that no company uses. `companies.update(id, {"certificateId": office_id})` changes the certificate of one company.
+
+Enum values and error codes can grow: compare the ones you know and keep a fallback branch.
+
 ## Cancel an invoice
 
 ```python
@@ -257,7 +313,7 @@ invoice, error = await corvo.invoices.cancel(
 profile, error = await corvo.cnpj.lookup("11222333000181")        # error.code == "CNPJ_INVALID" when malformed
 
 page, error = await corvo.customers.search(search="ana", limit=20)  # saved customers, most recent first
-customer, error = await corvo.customers.get("52998224725")
+customer, error = await corvo.customers.get("52998224725")  # CPF, CNPJ or id (customer abroad)
 _, error = await corvo.customers.update("52998224725", {"email": "ana@example.com"})
 _, error = await corvo.customers.remove("52998224725")            # issued invoices do not change
 
@@ -336,8 +392,11 @@ Every contract operation (`operationId`) has a method; `test/test_contract_cover
 
 | Namespace | Operations |
 | --- | --- |
-| `corvo.companies` | `create`, `get`, `update`, `remove`, `list`, `iterate`, `get_nfe_settings`, `update_nfe_settings` |
-| `corvo.certificates` | `upload`, `list`, `remove` |
+| `corvo.companies` | `create`, `create_batch`, `get`, `update`, `remove`, `list`, `iterate`, `get_nfe_settings`, `update_nfe_settings` |
+| `corvo.certificates` | `upload`, `list`, `remove`, `list_office`, `iterate_office`, `upload_office`, `replace_office`, `remove_office` |
+| `corvo.settings` | `get`, `update` |
+| `corvo.mei_limit` | `get`, `set_manual_revenue` |
+| `corvo.nfe_marketplaces` | `list`, `save`, `remove` |
 | `corvo.dps_sequence` | `get`, `set`, `check`, `confirm` |
 | `corvo.fiscal_profiles` | `list`, `upsert`, `approve` |
 | `corvo.service_tax_profiles` | `list`, `create`, `update`, `remove`, `approve` |

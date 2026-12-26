@@ -24,7 +24,7 @@ class Customers:
     ) -> Result[Dict[str, Any]]:
         """List saved customers, most recently used first.
 
-        ``search`` is part of the name or the first digits of the CPF/CNPJ. The cursor is the
+        ``search`` is part of the name or e-mail, or the start of the CPF, CNPJ or NIF. The cursor is the
         offset of the next page: pass it back untouched.
         """
         return await self._t.list_page(
@@ -42,15 +42,15 @@ class Customers:
         return self._t.iterate("/customers", {"search": search, "limit": limit, "cursor": cursor})
 
     async def get(self, tax_id: str) -> Result[SavedCustomer]:
-        """A saved customer by CPF or CNPJ (digits)."""
+        """A saved customer by CPF, CNPJ (may be alphanumeric) or ``id`` (customer abroad)."""
         return await self._t.request("GET", f"/customers/{seg(tax_id)}")
 
     async def update(self, tax_id: str, params: CustomerUpdateParams) -> Result[SavedCustomer]:
-        """Correct the name or the e-mail of a saved customer."""
+        """Correct a saved customer, found by CPF, CNPJ or ``id`` (customer abroad)."""
         return await self._t.request("PATCH", f"/customers/{seg(tax_id)}", json=params)
 
     async def remove(self, tax_id: str) -> Result[Dict[str, bool]]:
-        """Forget a saved customer. Issued invoices are not changed."""
+        """Forget a saved customer (CPF, CNPJ or ``id``). Issued invoices are not changed."""
         return await self._t.request("DELETE", f"/customers/{seg(tax_id)}")
 
 

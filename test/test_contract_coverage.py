@@ -1,7 +1,7 @@
 """Every operation of the vendored contract (spec/openapi.json) must have an SDK method.
 
 The table below maps each ``operationId`` to a call of the SDK. For each case the test checks the
-HTTP method, the path and that only query parameters the contract declares were sent, so a
+HTTP method, the path and that the query parameters sent are exactly those the contract declares, so a
 route that moved, a method that was forgotten or a new operation in a refreshed spec fails here.
 """
 
@@ -52,12 +52,44 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
     "billing_getPlan": (lambda c: c.billing.plan(), {}),
     "billing_getUsage": (lambda c: c.billing.usage(), {}),
     "cnpj_lookup": (lambda c: c.cnpj.lookup("11222333000181"), {"cnpj": "11222333000181"}),
-    "companies_list": (lambda c: c.companies.list(limit=1, cursor="x"), {}),
+    "companies_list": (lambda c: c.companies.list(limit=1, cursor="x", proxy_status="ok"), {}),
     "companies_create": (
         lambda c: c.companies.create(
             {"legalName": "A", "taxId": "1", "taxRegime": "MEI", "municipalityCode": "3550308"}
         ),
         {},
+    ),
+    "companies_createBatch": (
+        lambda c: c.companies.create_batch([{"cnpj": "11222333000181"}], certificate_id="cert_1"),
+        {},
+    ),
+    "certificates_listOffice": (lambda c: c.certificates.list_office(limit=1, cursor="x"), {}),
+    "certificates_uploadOffice": (lambda c: c.certificates.upload_office(b"p12", "pw"), {}),
+    "certificates_replaceOffice": (
+        lambda c: c.certificates.replace_office("cert_1", b"p12", "pw"),
+        {"id": "cert_1"},
+    ),
+    "certificates_removeOffice": (
+        lambda c: c.certificates.remove_office("cert_1"),
+        {"id": "cert_1"},
+    ),
+    "settings_get": (lambda c: c.settings.get(), {}),
+    "settings_update": (lambda c: c.settings.update({"proxyMode": True}), {}),
+    "meiLimit_get": (lambda c: c.mei_limit.get("c_1", year=2026), {"id": "c_1"}),
+    "meiLimit_setManualRevenue": (
+        lambda c: c.mei_limit.set_manual_revenue("c_1", {"year": 2026, "amount": 10}),
+        {"id": "c_1"},
+    ),
+    "nfeMarketplaces_list": (lambda c: c.nfe_marketplaces.list("c_1"), {"companyId": "c_1"}),
+    "nfeMarketplaces_save": (
+        lambda c: c.nfe_marketplaces.save(
+            "c_1", {"name": "Loja", "cnpj": "11222333000181", "storeId": "minha-loja"}
+        ),
+        {"companyId": "c_1"},
+    ),
+    "nfeMarketplaces_delete": (
+        lambda c: c.nfe_marketplaces.remove("c_1", "m_1"),
+        {"companyId": "c_1", "marketplaceId": "m_1"},
     ),
     "accountantPackage_get": (lambda c: c.accountant_package.get("c_1"), {"companyId": "c_1"}),
     "accountantPackage_update": (
@@ -72,7 +104,10 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
         lambda c: c.accountant_package.list_sends("c_1"),
         {"companyId": "c_1"},
     ),
-    "certificates_list": (lambda c: c.certificates.list("c_1"), {"companyId": "c_1"}),
+    "certificates_list": (
+        lambda c: c.certificates.list("c_1", limit=1, cursor="x"),
+        {"companyId": "c_1"},
+    ),
     "certificates_upload": (
         lambda c: c.certificates.upload("c_1", b"p12", "pw"),
         {"companyId": "c_1"},
@@ -138,10 +173,10 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
         {"id": "c_1", "serviceId": "s_1"},
     ),
     "credits_getBalance": (lambda c: c.credits.balance(), {}),
-    "credits_listHistory": (lambda c: c.credits.history(limit=1), {}),
+    "credits_listHistory": (lambda c: c.credits.history(limit=1, cursor="x"), {}),
     "plans_list": (lambda c: c.plans.list(limit=1, cursor="x", cycle="annual"), {}),
     "plans_get": (lambda c: c.plans.get("solo", cycle="annual"), {"slug": "solo"}),
-    "credits_listPlans": (lambda c: c.credits.plans(limit=1), {}),
+    "credits_listPlans": (lambda c: c.credits.plans(limit=1, cursor="x"), {}),
     "credits_previewPurchase": (lambda c: c.credits.preview_purchase(5), {}),
     "customers_search": (lambda c: c.customers.search(search="ana", limit=5, cursor="0"), {}),
     "customers_delete": (lambda c: c.customers.remove("52998224725"), {"taxId": "52998224725"}),
@@ -251,7 +286,10 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
         lambda c: c.invoices.send_email("inv_1", email="a@b.co", idempotency_key="k1"),
         {"id": "inv_1"},
     ),
-    "invoices_listEvents": (lambda c: c.invoices.events("inv_1", limit=1), {"id": "inv_1"}),
+    "invoices_listEvents": (
+        lambda c: c.invoices.events("inv_1", limit=1, cursor="x"),
+        {"id": "inv_1"},
+    ),
     "invoices_downloadPdf": (lambda c: c.invoices.pdf("inv_1", layout="a4"), {"id": "inv_1"}),
     "invoices_substitute": (
         lambda c: c.invoices.substitute("inv_1", {"description": "x" * 15}, idempotency_key="k1"),
@@ -298,7 +336,10 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
         {},
     ),
     "invoices_numberGaps": (lambda c: c.invoices.number_gaps("nfce", companyId="c_1"), {}),
-    "companies_getNfeSettings": (lambda c: c.companies.get_nfe_settings("c_1"), {"id": "c_1"}),
+    "companies_getNfeSettings": (
+        lambda c: c.companies.get_nfe_settings("c_1", check="sefaz"),
+        {"id": "c_1"},
+    ),
     "companies_updateNfeSettings": (
         lambda c: c.companies.update_nfe_settings("c_1", {"defaultSeries": 1}),
         {"id": "c_1"},
@@ -336,10 +377,10 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
     "schedules_pause": (lambda c: c.schedules.pause("s_1"), {"id": "s_1"}),
     "schedules_resume": (lambda c: c.schedules.resume("s_1"), {"id": "s_1"}),
     "schedules_listRuns": (
-        lambda c: c.schedules.list_runs("s_1", type="nfe", limit=1),
+        lambda c: c.schedules.list_runs("s_1", type="nfe", limit=1, cursor="x"),
         {"id": "s_1"},
     ),
-    "webhooks_list": (lambda c: c.webhooks.list(limit=1), {}),
+    "webhooks_list": (lambda c: c.webhooks.list(limit=1, cursor="x"), {}),
     "webhooks_create": (
         lambda c: c.webhooks.create(
             {"url": "https://x.example/h", "events": ["nfse.invoice.authorized"]}
@@ -357,6 +398,7 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
             event_type="nfe.document.authorized",
             status="failed",
             limit=1,
+            cursor="x",
         ),
         {},
     ),
@@ -395,8 +437,8 @@ OPERATIONS = _operations()
 
 
 def test_contract_is_the_expected_version() -> None:
-    assert SPEC["info"]["version"] == "0.4.0"
-    assert len(OPERATIONS) == 111
+    assert SPEC["info"]["version"] == "0.6.0"
+    assert len(OPERATIONS) == 123
 
 
 def test_webhook_events_match_the_contract() -> None:
@@ -431,5 +473,6 @@ async def test_each_operation_hits_the_contract_route() -> None:
             assert request.headers["x-api-key"] == API_KEY, operation_id
             sent = set(request.url.params.keys())
             assert sent <= set(queries), f"{operation_id}: undeclared query {sent - set(queries)}"
+            assert set(queries) <= sent, f"{operation_id}: query never sent {set(queries) - sent}"
             if idempotent:
                 assert request.headers.get("Idempotency-Key") == "k1", operation_id

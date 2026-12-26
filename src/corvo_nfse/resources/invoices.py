@@ -66,6 +66,9 @@ class Invoices:
         NF-e and NFC-e work in homologation (test key) only for now; a live key answers
         ``NFE_PRODUCTION_DISABLED``.
 
+        A sale on a marketplace takes ``intermediary`` (and ``indPres``) in the NF-e body. A MEI
+        above its yearly limit gets ``warnings``; the note is issued anyway.
+
         ``data`` is an :class:`Invoice` (``queued``) for ``options.type`` ``IMMEDIATE`` (the default)
         and a :class:`~corvo_nfse.types.models.Schedule` (snake_case fields) for ``SCHEDULE`` and
         ``RECURRING``: the note only exists when the schedule runs. Follow it with
@@ -145,7 +148,8 @@ class Invoices:
     ) -> Result[Dict[str, Any]]:
         """One page of notes. ``type`` is ``nfse`` (default), ``nfe``, ``nfce`` or ``all``.
 
-        ``type="all"`` lists the three kinds as short ``InvoiceSummary`` items.
+        ``type="all"`` lists the three kinds as short ``InvoiceSummary`` items; with it, ``origin``
+        may be ``integration``, ``schedule`` or ``import`` (``dashboard`` and ``api`` are NFS-e only).
         """
         return await self._t.list_page(
             "/invoices",

@@ -21,6 +21,10 @@ VERSION: str = SPEC["info"]["version"]
 classes: Dict[str, str] = {}  # name -> source, insertion ordered
 aliases: Dict[str, str] = {}
 
+# Fields whose schema changed to a looser one in a later contract. The previous type stays in the
+# annotation, so code typed against an older SDK release still passes mypy.
+WIDENED = {("InvoiceCustomer", "address"): "Union[InvoiceCustomerAddress, CustomerAddress]"}
+
 
 def ref_name(ref: str) -> str:
     return ref.rsplit("/", 1)[-1]
@@ -106,7 +110,9 @@ def emit_class(name: str, s: Dict[str, Any], base: Optional[str] = None) -> None
         out = ""
         for k in keys:
             out += doc(props[k].get("description"))
-            out += f"    {k}: {py_type(props[k], name + k[:1].upper() + k[1:])}\n"
+            annotation = py_type(props[k], name + k[:1].upper() + k[1:])
+            annotation = WIDENED.get((name, k), annotation)
+            out += f"    {k}: {annotation}\n"
         return out
 
     parents = base or "TypedDict"

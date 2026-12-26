@@ -1,4 +1,4 @@
-"""Wire models for the Corvo public API, generated from ``spec/openapi.json`` (contract 0.4.0).
+"""Wire models for the Corvo public API, generated from ``spec/openapi.json`` (contract 0.6.0).
 
 Do not edit by hand: run ``python scripts/gen_models.py``. Field names are the wire names
 (camelCase, except billing, schedules and imports, which the API answers in snake_case).
@@ -87,6 +87,15 @@ class Applicability(TypedDict):
     legalReferences: List[str]
 
 
+class _ApproximateTaxRatesRequired(TypedDict):
+    federal: str
+    municipal: str
+
+
+class ApproximateTaxRates(_ApproximateTaxRatesRequired, total=False):
+    state: str
+
+
 class BillingPlanPlan(TypedDict):
     slug: Literal["free", "self-hosted", "solo", "equipe", "empresa", "escala"]
     name: str
@@ -129,7 +138,9 @@ class _BillingPlanUsageRequired(TypedDict):
     monthly_allowance: int
     daily_usage: int
     daily_limit: Optional[int]
+    # Live (production) companies that were not deleted; test companies are not counted.
     active_companies: int
+    # Live companies the plan allows (999999 means no limit); informative, it blocks no emission.
     max_active_companies: int
 
 
@@ -193,7 +204,9 @@ class CalculateItem(_CalculateItemRequired, total=False):
     tax: NfeItemTax
     unit: str
     # Approximate value of the taxes of the item (Lei 12.741/2012), up to 2 decimals. Left out,
-    # Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins.
+    # Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins. If
+    # the table or the NCM is missing, vTotTrib stays out and the answer warns
+    # `IBPT_TABLE_UNAVAILABLE` or `IBPT_NCM_NOT_FOUND`.
     vTotTrib: float
 
 
@@ -257,9 +270,16 @@ class CancelNfe(TypedDict):
 
 class Certificate(TypedDict):
     id: str
-    companyId: str
+    # The company the certificate was uploaded for; null for an office certificate shared by
+    # several companies.
+    companyId: Optional[str]
+    # `company`: the own certificate of the company. `proxy`: an office certificate shared by
+    # several companies.
+    purpose: Literal["company", "proxy"]
     serialNumber: str
     issuer: str
+    # The subject of the certificate. For an office certificate only the name of the holder, never
+    # the CPF or CNPJ.
     subject: str
     fingerprint: str
     validFrom: str
@@ -305,9 +325,7 @@ class CnpjProfileSuggestedServiceCode(TypedDict):
     description: str
 
 
-class CnpjProfile(TypedDict):
-    """Empty text means the registry did not say."""
-
+class _CnpjProfileRequired(TypedDict):
     legalName: str
     tradeName: str
     address: PostalAddress
@@ -326,6 +344,13 @@ class CnpjProfile(TypedDict):
     suggestedServiceCode: Optional[CnpjProfileSuggestedServiceCode]
 
 
+class CnpjProfile(_CnpjProfileRequired, total=False):
+    """Empty text means the registry did not say."""
+
+    # Date the CNPJ opened, when the registry says.
+    openingDate: Optional[str]
+
+
 class _CompanyRequired(TypedDict):
     id: str
     tenantId: str
@@ -333,9 +358,20 @@ class _CompanyRequired(TypedDict):
     # CNPJ, digits only.
     taxId: str
     fiscalSchemaVersion: str
+    # The certificate the company issues with: its own or an office certificate. Null when it has
+    # none.
+    certificateId: Optional[str]
+    # The DPS series of the company, a number from 1 to 99999. Change it with `PUT
+    # /companies/{id}/dps-sequence`, only before the first DPS number is reserved.
+    dpsSeries: str
+    # Office mode: whether the power of attorney of the office certificate was last seen working
+    # (`ok`), refused by the government (`problem`) or not tried yet (`unknown`). Always `unknown`
+    # with the own certificate of the company. Filter the list with `?proxyStatus=`.
+    proxyStatus: Literal["unknown", "ok", "problem"]
     environment: Literal["test", "live"]
     status: Literal["pending_setup", "ready", "blocked"]
-    # What is still missing before the company can issue (for example `certificate`).
+    # What is still missing before the company can issue, in test and in live (for example
+    # `certificate`: no active A1 certificate).
     setupGaps: List[str]
     taxRegime: Optional[Literal["MEI", "Simples Nacional", "Lucro Presumido", "Lucro Real"]]
     simpleNational: bool
@@ -357,6 +393,14 @@ class Company(_CompanyRequired, total=False):
     # 7-digit IBGE code.
     municipalityCode: str
     municipalReg: Optional[str]
+    # Date the CNPJ opened. Sizes the MEI yearly limit of the first year. Filled from the public
+    # CNPJ registry when it is not sent.
+    openingDate: Optional[str]
+    # When `proxyStatus` was last confirmed.
+    proxyCheckedAt: Optional[str]
+    # A readable explanation of the last refusal, set while `proxyStatus` is `problem`. Any CPF or
+    # CNPJ in it is hidden.
+    proxyLastError: Optional[str]
     sendMunicipalReg: bool
     # Percent, e.g. "2.00".
     simplesIssRate: Optional[str]
@@ -376,6 +420,47 @@ class CompanyAddress(TypedDict, total=False):
     state: str
     street: str
     zip: str
+
+
+class _CompanyBatchItemRequired(TypedDict):
+    # CNPJ of the company, with or without punctuation.
+    cnpj: str
+
+
+class CompanyBatchItem(_CompanyBatchItemRequired, total=False):
+    # Simples Nacional only: effective total rate (%) of the DAS. A Simples Nacional row without
+    # it fails with SIMPLES_RATE_REQUIRED.
+    aliquota: str
+    # Tax regime. Omitted: taken from the public CNPJ registry (MEI or Simples Nacional); when the
+    # registry does not say, the row fails with REGIME_REQUIRED.
+    regime: Literal["MEI", "Simples Nacional", "Lucro Presumido", "Lucro Real"]
+
+
+class _CompanyBatchResultResultsItemRequired(TypedDict):
+    # The CNPJ of the row, digits only.
+    cnpj: str
+    # `created`: the company was registered. `exists`: the workspace already had it, nothing
+    # changed. `error`: this row failed, see `code`.
+    status: Literal["created", "exists", "error"]
+
+
+class CompanyBatchResultResultsItem(_CompanyBatchResultResultsItemRequired, total=False):
+    # Why the row failed: `CNPJ_INVALID`, `CNPJ_NOT_FOUND`, `CNPJ_LOOKUP_UNAVAILABLE`,
+    # `CNPJ_INACTIVE`, `REGIME_REQUIRED`, `SIMPLES_RATE_REQUIRED`, `MUNICIPALITY_UNKNOWN`,
+    # `TAX_REGIME_NOT_SUPPORTED`, `INVALID_DATA`, `QUOTA_EXCEEDED` (the plan limit; the rows after
+    # it are not tried), `CERTIFICATE_LINK_FAILED` or `COMPANY_CREATE_FAILED`.
+    code: str
+    # The company of the row, when it was created (also on `CERTIFICATE_LINK_FAILED`).
+    companyId: str
+    message: str
+
+
+class CompanyBatchResult(TypedDict):
+    # One answer per sent row, in the same order.
+    results: List[CompanyBatchResultResultsItem]
+    created: int
+    exists: int
+    errors: int
 
 
 class _CompleteCustomerRequired(TypedDict):
@@ -399,6 +484,18 @@ class CorrectNfe(TypedDict):
     correction: str
 
 
+class _CreateCompaniesBatchRequired(TypedDict):
+    # Companies to register, at most 100 per call. The public registration data comes from the
+    # CNPJ registry.
+    items: List[CompanyBatchItem]
+
+
+class CreateCompaniesBatch(_CreateCompaniesBatchRequired, total=False):
+    # Office (proxy) certificate every company in the call will issue with. Needs the office mode
+    # on and the permission to view certificates.
+    certificateId: str
+
+
 class _CreateCompanyRequired(TypedDict):
     # Required IBGE municipality code (7 digits) in test and live.
     municipalityCode: str
@@ -411,7 +508,14 @@ class CreateCompany(_CreateCompanyRequired, total=False):
     address: CompanyAddress
     # Default national service classification (cTribNac, 6 digits).
     defaultServiceCode: str
+    # DPS series the company starts with, a number from 1 to 99999. Omitted: the workspace default
+    # (2 in office mode, 1 otherwise).
+    dpsSeries: str
     municipalReg: Optional[str]
+    # Date the CNPJ opened. In the year it opened, the MEI yearly limit is proportional to the
+    # months open (the opening month counts in full). Filled from the public CNPJ registry when
+    # omitted.
+    openingDate: str
     # Send the municipal registration in the DPS. Default false: the Receita rejects it (E0120)
     # when the city has no complementary data for the company.
     sendMunicipalReg: bool
@@ -528,19 +632,31 @@ class _CreateServiceTaxProfileRequired(TypedDict):
 
 
 class CreateServiceTaxProfile(_CreateServiceTaxProfileRequired, total=False):
+    # Approximate tax load in percent (Lei 12.741/2012, e.g. IBPT). When set, the note carries the
+    # amounts per level (`vTotTrib`) instead of `simplesRate`.
+    approximateTaxRates: Optional[ApproximateTaxRates]
     catalogVersion: Optional[str]
+    # cClassTrib (6 digits). Goes together with `cst` and `operationIndicator`.
     classCode: Optional[str]
     classificationSource: str
+    # IBS/CBS CST (3 digits). Send CST, `classCode` and `operationIndicator` together or leave all
+    # three empty; otherwise 422 (`incomplete_classification`).
     cst: Optional[str]
     effectiveUntil: Optional[str]
     incidenceMunicipalityCode: Optional[str]
     issRate: Optional[str]
     issTaxation: Optional[Literal["NORMAL", "FIXED", "EXEMPT"]]
     issWithholdingDefault: bool
+    # Municipal tax code (cTribMun) sent in the DPS. It must be registered for the municipality,
+    # or the Receita refuses the note (E0314).
     municipalServiceCode: Optional[str]
+    # NBS code (9 digits).
     nbsCode: Optional[str]
+    # cIndOp (6 digits). Goes together with `cst` and `classCode`.
     operationIndicator: Optional[str]
     operationNature: Literal["SERVICE", "GOODS", "MIXED", "PARTNER_SALON"]
+    # PIS/Cofins CST sent in the DPS with zeroed amounts: 04, 06, 07, 08, 09, 49 or 99.
+    pisCofinsCst: Optional[str]
     regimeApplicability: List[Literal["MEI", "SIMPLES_NACIONAL", "LUCRO_PRESUMIDO", "LUCRO_REAL", "OUTRO_REGIME", "UNKNOWN"]]
     withholdingPolicy: Literal["UNKNOWN", "NONE_CONFIRMED", "CONFIGURED"]
     withholdingRates: Dict[str, str]
@@ -709,6 +825,66 @@ class ForeignCustomer(_ForeignCustomerRequired, total=False):
     taxId: str
 
 
+class _ForeignTradeRequired(TypedDict):
+    # Service mode (mdPrestacao). 1 = Transfronteiriço; 2 = Consumo no Brasil; 3 = Movimento
+    # Temporário de Pessoas Físicas; 4 = Consumo no Exterior; 5 = Consumo concomitante no
+    # território nacional e exterior. Mode 5 only exists in the NT 009 layout.
+    serviceMode: Literal["1", "2", "3", "4", "5"]
+    # Relationship between provider and customer (vincPrest). 0 = Sem vínculo com o
+    # Tomador/Prestador; 1 = Controlada; 2 = Controladora; 3 = Coligada; 4 = Matriz; 5 = Filial ou
+    # sucursal; 6 = Outro vínculo.
+    relationship: Literal["0", "1", "2", "3", "4", "5", "6"]
+    # Currency of the transaction (tpMoeda): the 3 digit code of the Banco Central do Brasil
+    # table. 220 = USD, 978 = EUR, 540 = GBP.
+    currency: str
+    # Value of the service in the foreign currency, at most 2 decimals (vServMoeda; vFatura in the
+    # NT 009 layout).
+    amountInCurrency: float
+    # Foreign trade support mechanism used by the provider (mecAFComexP). 01 = Nenhum; 02 = ACC -
+    # Adiantamento sobre Contrato de Câmbio - Redução a Zero do IR e do IOF; 03 = ACE -
+    # Adiantamento sobre Cambiais Entregues - Redução a Zero do IR e do IOF; 04 = BNDES-Exim Pós-
+    # Embarque - Serviços; 05 = BNDES-Exim Pré-Embarque - Serviços; 06 = FGE - Fundo de Garantia à
+    # Exportação; 07 = PROEX - Equalização; 08 = PROEX - Financiamento.
+    supportMechanismProvider: Literal["01", "02", "03", "04", "05", "06", "07", "08"]
+    # Foreign trade support mechanism used by the customer (mecAFComexT). 10 = Material
+    # Aeronáutico; 11 = Promoção de Bens no Exterior; 12 = Promoção de Dest. Turísticos
+    # Brasileiros; 13 = Promoção do Brasil no Exterior; 14 = Promoção Serviços no Exterior; 15 =
+    # RECINE; 16 = RECOPA; 17 = Registro e Manutenção de marcas, patentes e cultivares; 18 =
+    # REICOMP; 19 = REIDI; 20 = REPENEC; 21 = REPES; 22 = RETAERO; 23 = RETID; 24 = Royalties,
+    # Assistência Técnica, Científica e Assemelhados; 25 = Serviços de avaliação da conformidade
+    # vinculados aos Acordos da OMC; 26 = ZPE; 01 = Nenhum; 02 = Adm. Pública e Repr.
+    # Internacional; 03 = Aluguéis e Arrend. Mercantil de máquinas, equip., embarc. e aeronaves;
+    # 04 = Arrendamento Mercantil de aeronave para empresa de transporte aéreo público; 05 =
+    # Comissão a agentes externos na exportação; 06 = Despesas de armazenagem, mov. e transporte
+    # de carga no exterior; 07 = Eventos FIFA (subsidiária); 08 = Eventos FIFA; 09 = Fretes,
+    # arrendamentos de embarcações ou aeronaves e outros.
+    supportMechanismTaker: Literal["10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "01", "02", "03", "04", "05", "06", "07", "08", "09"]
+    # Link to a temporary movement of goods (movTempBens). 1 = Não; 2 = Vinculada - Declaração
+    # Única de Importação; 3 = Vinculada - Declaração Única de Exportação.
+    temporaryGoodsMovement: Literal["1", "2", "3"]
+
+
+class ForeignTrade(_ForeignTradeRequired, total=False):
+    # Number of the exchange contract or of the document that proves the payment (nContCambio, 1
+    # to 20 digits). NT 009 layout only.
+    exchangeContractNumber: str
+    # Export registration number (nRE; nDUE in the NT 009 layout, 14 characters). Required when
+    # temporaryGoodsMovement is 3; not allowed when it is 1.
+    exportRegistrationNumber: str
+    # Import declaration number (nDI; nDUIMP in the NT 009 layout, 15 characters). Required when
+    # temporaryGoodsMovement is 2; not allowed when it is 1.
+    importDeclarationNumber: str
+    # Number of the invoice or document that proves the transaction (nFatura, 1 to 20 digits). NT
+    # 009 layout only.
+    invoiceNumber: str
+    # Country where the result of the service happened (cPaisResult), ISO 3166-1 alpha-2. Send it
+    # only in the export scenarios where the Sefin requires it (rule E0590).
+    resultCountry: str
+    # Whether the invoice is shared with the MDIC (mdic). 0 = Não enviar para o MDIC; 1 = Enviar
+    # para o MDIC. Sent as 0 when omitted.
+    sendToMdic: Literal["0", "1"]
+
+
 class GetDownloadUrl(TypedDict):
     format: Literal["pdf", "xml"]
 
@@ -869,6 +1045,10 @@ class IntegrationOperationDetail(TypedDict):
     lastError: Optional[str]
     # Whether the invoice would be e-mailed to the customer.
     sendEmail: bool
+    # True when the platform names a subscription that always bills the same customer: once an
+    # invoice goes out for this sale, Corvo remembers the customer for the next charges of that
+    # subscription.
+    remembersCustomer: bool
 
 
 class IntegrationOperationResolved(TypedDict):
@@ -1003,6 +1183,13 @@ class _InvoiceRequired(TypedDict):
     documentsReadyAt: Optional[str]
     lastEmailStatus: Optional[Literal["queued", "sent", "failed"]]
     lastEmailSentAt: Optional[str]
+    # The certificate that signed the last attempt that reached the government (an office
+    # certificate in the office mode). Null when none yet, or for a simulated note. Never carries
+    # the holder tax id.
+    certificate: Optional[SigningCertificate]
+    # Who asked for the note: only the kind of requester and a label, never the id of a user or an
+    # API key.
+    authorizedBy: Optional[InvoiceRequester]
     createdAt: str
     updatedAt: str
 
@@ -1011,6 +1198,11 @@ class InvoiceEmailSnapshot(TypedDict, total=False):
     """Whether the e-mail to the customer was requested."""
 
     send: bool
+
+
+class InvoiceWarningsItem(TypedDict):
+    code: Literal["MEI_LIMIT_EXCEEDED", "MEI_LIMIT_TOLERANCE_EXCEEDED"]
+    message: str
 
 
 class Invoice(_InvoiceRequired, total=False):
@@ -1036,6 +1228,9 @@ class Invoice(_InvoiceRequired, total=False):
     # On a substitute: the invoice it replaces.
     substitutesInvoiceId: Optional[str]
     substitutionDescription: Optional[str]
+    # Only on the answer that issues the note, when it passes the yearly MEI limit. The note is
+    # issued all the same.
+    warnings: List[InvoiceWarningsItem]
 
 
 class InvoiceBatch(TypedDict):
@@ -1135,17 +1330,35 @@ class InvoiceCalculation(TypedDict):
 
 
 class InvoiceCustomer(TypedDict, total=False):
-    address: CustomerAddress
+    address: Union[InvoiceCustomerAddress, CustomerAddress]
     # Where the invoice is e-mailed when `email` is true.
     email: str
     # Customer outside Brazil. Cannot be sent with taxId (CPF/CNPJ) or address; name is then
     # required. It does not declare a service export: the invoice keeps its tax treatment.
     foreign: ForeignCustomer
-    # Customer name. May be omitted when the customer was already saved: the name is filled from
-    # the CPF/CNPJ.
+    # Customer name. May be omitted only when the customer was already saved: the name is then
+    # filled from the CPF/CNPJ. Otherwise it is required (422 customer.name).
     name: str
     # CPF (11 digits) or CNPJ (14 digits), punctuation optional.
     taxId: str
+
+
+class InvoiceCustomerAddress(TypedDict, total=False):
+    city: str
+    # IBGE code of the customer city, 7 digits (DPS cMun). Required when the ISS is withheld.
+    cityCode: str
+    complement: Optional[str]
+    country: str
+    # District (DPS xBairro). Required when the ISS is withheld.
+    district: str
+    # Incidence municipality (7 digits, IBGE code), when known. Used as the city code when
+    # `cityCode` is not sent.
+    municipalityCode: str
+    # Street number (DPS nro). Required when the ISS is withheld.
+    number: str
+    state: str
+    street: str
+    zip: str
 
 
 class InvoiceDownloadUrl(TypedDict):
@@ -1188,6 +1401,13 @@ class InvoiceOptions(TypedDict, total=False):
 
 InvoiceOverview = TypedDict("InvoiceOverview", {"counts": "OverviewCounts", "dailyActivity": "List[OverviewDay]", "from": "str", "period": "Literal[\"7d\", \"30d\"]", "recentInvoices": "List[Union[Invoice, OverviewNfeItem]]", "timezone": "str", "to": "str"}, total=True)
 
+class InvoiceRequester(TypedDict):
+    # The kind of requester.
+    type: str
+    # A readable name of the kind.
+    label: str
+
+
 class InvoiceReviewResultResultsItemVariant0(TypedDict):
     id: str
     outcome: Literal["accepted"]
@@ -1213,6 +1433,9 @@ class InvoiceService(TypedDict, total=False):
     description: str
     # RTC fiscal classification for the service. Optional; passed through to the fiscal engine.
     fiscal: ServiceFiscal
+    # Foreign trade data (DPS serv/comExt). Required when `customer.foreign` is sent: without it
+    # the Sefin rejects the invoice with E0330, so the API answers 422 before queueing.
+    foreignTrade: ForeignTrade
     # Place of service (7 digits). Inherits company.municipalityCode when omitted.
     municipalityCode: str
     # Service profile id (UUID). Optional fiscal classification profile.
@@ -1236,6 +1459,64 @@ class InvoiceSummary(TypedDict):
     externalId: Optional[str]
     issuedAt: Optional[str]
     createdAt: str
+    # Who the note is for; null on a sale to an unidentified consumer.
+    customerName: Optional[str]
+    # The service (NFS-e) or the first item (NF-e, NFC-e).
+    description: Optional[str]
+    # NF-e and NFC-e only.
+    itemCount: Optional[int]
+    scheduledFor: Optional[str]
+    # NFS-e only: what the national portal says of the note.
+    portalFlag: Optional[str]
+    # Only on `rejected`, `denied` and `failed`.
+    errorCode: Optional[str]
+    errorMessage: Optional[str]
+
+
+class _MeiLimitRequired(TypedDict):
+    # False when the current fiscal profile of the company is not MEI: only `applicable` and
+    # `year` come back.
+    applicable: bool
+    year: int
+
+
+class MeiLimitRevenue(TypedDict):
+    total: float
+    # NFS-e, NF-e and NFC-e issued by Corvo, authorized and not cancelled.
+    corvo: float
+    # NFS-e issued outside Corvo that the national portal shows, minus the ones the portal
+    # cancelled.
+    portal: float
+    # What was typed as billed outside Corvo.
+    manual: float
+
+
+class MeiLimit(_MeiLimitRequired, total=False):
+    # Yearly limit in reais (`MEI_ANNUAL_LIMIT`, 81000 by default). Proportional in the year the
+    # company opened.
+    limit: float
+    # NF-e and NFC-e issued outside Corvo only count when typed in manually.
+    note: str
+    openingDate: Optional[str]
+    # Of the limit, one decimal.
+    percentUsed: float
+    # True in the year the company opened: `limit / 12 x months open`, the opening month counting
+    # in full.
+    proportional: bool
+    # Up to the limit; 0 once it is passed.
+    remaining: float
+    revenue: MeiLimitRevenue
+    # `near` from 80% of the limit, `exceeded` above 100%, `tolerance_exceeded` above 120%.
+    status: Literal["ok", "near", "exceeded", "tolerance_exceeded"]
+    # Up to this value (20% above the limit) the MEI pays tax on the excess and becomes ME the
+    # next year. Above it the exclusion is retroactive to January.
+    toleranceLimit: float
+
+
+class MeiLimitWarning(TypedDict):
+    code: Literal["MEI_LIMIT_EXCEEDED", "MEI_LIMIT_TOLERANCE_EXCEEDED"]
+    # Plain text in Portuguese and English with the amounts. Never blocks the note.
+    message: str
 
 
 class MunicipalityAgreement(TypedDict):
@@ -1428,6 +1709,8 @@ class NfeAccepted(_NfeAcceptedRequired, total=False):
     # Present (and true) when the same `Idempotency-Key` with the same body had already created
     # this NF-e: nothing new was written.
     replayed: Literal[True]
+    # Only when the note passes the yearly MEI limit. The note is issued all the same.
+    warnings: List[MeiLimitWarning]
 
 
 class _NfeAddressRequired(TypedDict):
@@ -1483,6 +1766,13 @@ class NfeEvent(TypedDict):
     updatedAt: str
 
 
+class NfeIntermediary(TypedDict):
+    # CNPJ of the platform (marketplace) where the sale was made.
+    cnpj: str
+    # `idCadIntTran`: the name or id of the seller registered on the platform.
+    id: str
+
+
 class _NfeInutilizationRequired(TypedDict):
     id: str
     companyId: str
@@ -1520,6 +1810,16 @@ class NfeRequest(_NfeRequestRequired, total=False):
     change: float
     externalId: str
     finNfe: Literal[1]
+    # Buyer presence (`indPres`): 1 in person, 2 internet, 3 phone, 4 delivery, 5 in person
+    # outside the store, 9 other non-presential. Defaults to 2 with an `intermediary`, else 1. A
+    # non-presential sale (2, 3, 4, 9) carries `indIntermed`: 1 with an `intermediary`, else 0
+    # (own site or channel). `indPres` 0 (NF-e that is not a sale, such as an adjustment) is not
+    # supported.
+    indPres: Literal[1, 2, 3, 4, 5, 9]
+    # Sale made on a third-party platform (marketplace such as TikTok Shop): `indIntermed` 1 and
+    # `infIntermed` with the CNPJ of the platform and the id of the seller there. Not with
+    # `indPres` 5 (rule B25c-20).
+    intermediary: Optional[NfeIntermediary]
     # Defaults to the one of the company.
     natOp: str
     # Send the XML and the DANFE to the e-mail of the recipient once the NF-e is authorized. Only
@@ -1588,7 +1888,9 @@ class NfeItem(_NfeItemRequired, total=False):
     # Left out, the Simples defaults of the company apply (ICMSSN102, PIS/COFINS CST 49).
     tax: NfeItemTax
     # Approximate value of the taxes of the item (Lei 12.741/2012), up to 2 decimals. Left out,
-    # Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins.
+    # Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins. If
+    # the table or the NCM is missing, vTotTrib stays out and the answer warns
+    # `IBPT_TABLE_UNAVAILABLE` or `IBPT_NCM_NOT_FOUND`.
     vTotTrib: float
 
 
@@ -1614,6 +1916,18 @@ class NfeItemTax(TypedDict, total=False):
     vICMSSTRet: float
     # CSOSN 500, informational: ICMS of the substitute.
     vICMSSubstituto: float
+
+
+class NfeMarketplace(TypedDict):
+    id: str
+    companyId: str
+    # How you call it, e.g. "TikTok Shop".
+    name: str
+    # CNPJ of the platform, 14 characters without punctuation.
+    cnpj: str
+    # Your store id on the platform (NF-e `idCadIntTran`).
+    storeId: str
+    createdAt: str
 
 
 class NfeNumberGap(TypedDict):
@@ -1716,6 +2030,8 @@ class _NfeValidationRequired(TypedDict):
 
 
 class NfeValidation(_NfeValidationRequired, total=False):
+    # Only when the note would pass the yearly MEI limit. It never blocks the note.
+    warnings: List[MeiLimitWarning]
     # The preview XML with a placeholder signature. Only with `includeXml=true`.
     xml: str
 
@@ -1933,6 +2249,22 @@ class ProductCalculation(TypedDict):
     warnings: List[CalculationWarning]
 
 
+class ProxyCertificate(TypedDict):
+    id: str
+    purpose: Literal["proxy"]
+    status: Literal["active", "expired", "revoked"]
+    serialNumber: str
+    issuer: str
+    validFrom: str
+    validUntil: str
+    # The name of the certificate holder, never the CPF or CNPJ.
+    holderName: str
+    holderKind: Literal["cpf", "cnpj", "unknown"]
+    # How many companies issue with this certificate.
+    companiesCount: int
+    createdAt: str
+
+
 class PurchasePreview(TypedDict):
     units: int
     unitPriceCents: int
@@ -1952,7 +2284,13 @@ class _QuotaStatusRequired(TypedDict):
     monthlyAllowance: int
     dailyUsage: int
     dailyLimit: Optional[int]
+    # Companies of the workspace in the live (production) environment that were not deleted. Test
+    # (homologação) companies are not counted, whatever their status. It is informative: it does
+    # not block an emission.
     activeCompanies: int
+    # Live companies the plan allows (999999 means no limit). The plan of a workspace with only
+    # avulso credits is the free one (1). It is informative: no emission is refused for exceeding
+    # it.
     maxActiveCompanies: int
     periodStart: Optional[str]
     periodEnd: Optional[str]
@@ -1976,6 +2314,14 @@ class RecurrenceOptions(_RecurrenceOptionsRequired, total=False):
 class RegistryWarning(TypedDict):
     code: Literal["TAX_REGIME_REGISTRY_MISMATCH", "MEI_MUNICIPALITY_MISMATCH"]
     message: str
+
+
+class ReplacedProxyCertificate(ProxyCertificate):
+    # How many companies moved to the new certificate.
+    movedCompanies: int
+    # True when the new certificate belongs to a different holder than the old one: check that the
+    # power of attorney also covers it.
+    holderChanged: bool
 
 
 class RequestInvoiceEmail(TypedDict, total=False):
@@ -2023,9 +2369,11 @@ class SaleService(TypedDict, total=False):
     description: str
 
 
-class SavedCustomer(TypedDict):
-    # CPF or CNPJ, digits only.
-    taxId: str
+class _SavedCustomerRequired(TypedDict):
+    # Identifier of the saved customer; use it in `/customers/{id}` for a customer abroad.
+    id: str
+    # CPF or CNPJ, digits only. Null for a customer abroad (see `foreign`).
+    taxId: Optional[str]
     name: str
     email: Optional[str]
     address: Optional[CustomerAddress]
@@ -2035,6 +2383,37 @@ class SavedCustomer(TypedDict):
     lastUsedAt: str
     createdAt: str
     updatedAt: str
+
+
+class SavedCustomer(_SavedCustomerRequired, total=False):
+    foreign: Optional[SavedForeignCustomer]
+
+
+class _SavedForeignCustomerRequired(TypedDict):
+    # ISO 3166-1 alpha-2, never BR.
+    country: str
+    postalCode: str
+    city: str
+    region: str
+    street: str
+    number: str
+    district: str
+
+
+class SavedForeignCustomer(_SavedForeignCustomerRequired, total=False):
+    complement: str
+    # Why the customer has no NIF (DPS cNaoNIF).
+    noTaxIdReason: Literal["exempt", "not_required"]
+    # Tax id in the customer country (NIF).
+    taxId: str
+
+
+class SaveNfeMarketplace(TypedDict):
+    name: str
+    # CNPJ of the platform; punctuation is accepted.
+    cnpj: str
+    # Your store id on the platform (idCadIntTran).
+    storeId: str
 
 
 class Schedule(TypedDict):
@@ -2106,7 +2485,8 @@ class ServiceFavorite(TypedDict):
 class ServiceFiscal(TypedDict, total=False):
     # Tax classification code — cClassTrib (6 digits, [0-9]{6}).
     classCode: str
-    # Municipal tax code — cTribMun (3 digits, [0-9]{3}).
+    # IBS/CBS tax situation code — CST (3 digits, [0-9]{3}). Send it together with `classCode` and
+    # `operationIndicator`.
     cst: str
     # NBS code (9 digits, [0-9]{9}).
     nbsCode: str
@@ -2123,11 +2503,24 @@ class _ServiceSnapshotRequired(TypedDict):
 class ServiceSnapshot(_ServiceSnapshotRequired, total=False):
     # RTC fiscal classification (nbsCode, cst, classCode, ...).
     fiscal: Dict[str, str]
+    # Foreign trade data sent in the DPS (serv/comExt): serviceMode, relationship, currency,
+    # amountInCurrency, supportMechanismProvider, supportMechanismTaker, temporaryGoodsMovement
+    # and the optional fields.
+    foreignTrade: Dict[str, Any]
     # Complementary information printed on the invoice (DPS xInfComp).
     notes: str
     # Customer purchase order (DPS xPed).
     purchaseOrder: str
     serviceProfileId: str
+
+
+class _ServiceTaxProfileApproximateTaxRatesRequired(TypedDict):
+    federal: str
+    municipal: str
+
+
+class ServiceTaxProfileApproximateTaxRates(_ServiceTaxProfileApproximateTaxRatesRequired, total=False):
+    state: str
 
 
 class ServiceTaxProfile(TypedDict):
@@ -2156,13 +2549,42 @@ class ServiceTaxProfile(TypedDict):
     classificationSource: str
     reviewStatus: Literal["unreviewed", "approved", "rejected"]
     catalogVersion: Optional[str]
+    pisCofinsCst: Optional[str]
+    approximateTaxRates: Optional[ServiceTaxProfileApproximateTaxRates]
     createdAt: str
 
 
-class SetDpsSequence(TypedDict):
+class SetDpsSequence(TypedDict, total=False):
     # The number of the last DPS the company already issued in this series (see the DPS number in
     # the last note, PDF or XML). The next note uses the following number.
     lastNumber: int
+    # The DPS series, a number from 1 to 99999 without leading zeros. It only changes before the
+    # company reserves its first DPS number in this environment (otherwise DPS_SERIES_LOCKED). The
+    # numbering of the new series starts from scratch.
+    series: str
+
+
+class SetMeiManualRevenue(TypedDict):
+    year: float
+    # Reais billed outside Corvo in the year (0 clears it).
+    amount: float
+
+
+class Settings(TypedDict):
+    # Whether the workspace is in the office mode: companies issue with a certificate shared by
+    # the office.
+    proxyMode: bool
+    # The series new companies start with, set by you. Null: the default of the mode.
+    defaultDpsSeries: Optional[str]
+    # The series a new company really gets: `defaultDpsSeries`, else the default of the mode (2 in
+    # the office mode, 1 otherwise).
+    effectiveDefaultDpsSeries: str
+    # Whether this installation lets the office mode be turned on (`NFSE_PROXY_MODE_ENABLED`).
+    proxyModeAvailable: bool
+
+
+class SigningCertificate(TypedDict):
+    id: str
 
 
 class _SubstituteInvoiceRequired(TypedDict):
@@ -2196,11 +2618,17 @@ class UpdateAccountantPackage(TypedDict, total=False):
 
 class UpdateCompany(TypedDict, total=False):
     address: Optional[CompanyAddress]
+    # The certificate the company issues with, from the workspace (an office certificate or its
+    # own). Null detaches the company. Needs the permission to view certificates as well.
+    certificateId: Optional[str]
     # Default cTribNac. Null removes the default; omission preserves it.
     defaultServiceCode: Optional[str]
     legalName: str
     municipalityCode: str
     municipalReg: Optional[str]
+    # Date the CNPJ opened (YYYY-MM-DD). In the year it opened, the MEI yearly limit is
+    # proportional to the months open. Null removes it (the full limit is used).
+    openingDate: Optional[str]
     # Send the municipal registration in the DPS.
     sendMunicipalReg: bool
     simpleNational: bool
@@ -2281,9 +2709,15 @@ class UpdateSchedule(TypedDict, total=False):
 
 
 class UpdateServiceTaxProfile(TypedDict, total=False):
+    # Approximate tax load in percent (Lei 12.741/2012, e.g. IBPT). When set, the note carries the
+    # amounts per level (`vTotTrib`) instead of `simplesRate`.
+    approximateTaxRates: Optional[ApproximateTaxRates]
     catalogVersion: Optional[str]
+    # cClassTrib (6 digits). Goes together with `cst` and `operationIndicator`.
     classCode: Optional[str]
     classificationSource: str
+    # IBS/CBS CST (3 digits). Send CST, `classCode` and `operationIndicator` together or leave all
+    # three empty; otherwise 422 (`incomplete_classification`).
     cst: Optional[str]
     effectiveFrom: str
     effectiveUntil: Optional[str]
@@ -2291,15 +2725,31 @@ class UpdateServiceTaxProfile(TypedDict, total=False):
     issRate: Optional[str]
     issTaxation: Optional[Literal["NORMAL", "FIXED", "EXEMPT"]]
     issWithholdingDefault: bool
+    # Municipal tax code (cTribMun) sent in the DPS. It must be registered for the municipality,
+    # or the Receita refuses the note (E0314).
     municipalServiceCode: Optional[str]
     name: str
+    # NBS code (9 digits).
     nbsCode: Optional[str]
+    # cIndOp (6 digits). Goes together with `cst` and `classCode`.
     operationIndicator: Optional[str]
     operationNature: Literal["SERVICE", "GOODS", "MIXED", "PARTNER_SALON"]
+    # PIS/Cofins CST sent in the DPS with zeroed amounts: 04, 06, 07, 08, 09, 49 or 99.
+    pisCofinsCst: Optional[str]
     regimeApplicability: List[Literal["MEI", "SIMPLES_NACIONAL", "LUCRO_PRESUMIDO", "LUCRO_REAL", "OUTRO_REGIME", "UNKNOWN"]]
     serviceCode: str
     withholdingPolicy: Literal["UNKNOWN", "NONE_CONFIRMED", "CONFIGURED"]
     withholdingRates: Dict[str, str]
+
+
+class UpdateTenantSettings(TypedDict, total=False):
+    # DPS series new companies start with, a number from 1 to 99999. null goes back to the default
+    # (2 in office mode, 1 otherwise).
+    defaultDpsSeries: Optional[str]
+    # Turns the office mode on or off. Turning it on needs the feature to be available on the
+    # installation (PROXY_MODE_UNAVAILABLE otherwise); turning it off is refused while companies
+    # still issue with an office certificate (PROXY_MODE_IN_USE).
+    proxyMode: bool
 
 
 class _UpsertFiscalProfileRequired(TypedDict):
@@ -2313,9 +2763,10 @@ class UpsertFiscalProfile(_UpsertFiscalProfileRequired, total=False):
     ibsCbsRegularFrom: Optional[str]
     ibsCbsRegularOption: bool
     simpleNational: bool
-    # How a ME/EPP apportions federal and municipal taxes (DPS regApTribSN). Only SN (1) is
-    # supported; omit it for MEI. ISS_MUNICIPAL and REGULAR (above a sublimit) are refused.
-    simplesApuracao: Optional[Literal["SN"]]
+    # How a ME/EPP apportions federal and municipal taxes (DPS regApTribSN). SN (1): everything in
+    # the DAS. ISS_MUNICIPAL (2): above the ISS sublimit, the ISS follows the municipal rate, so
+    # the service tax profile needs issRate. REGULAR (3) is refused. Omit it for MEI.
+    simplesApuracao: Optional[Literal["SN", "ISS_MUNICIPAL"]]
     # Special tax regime (regEspTrib, RTC v1.01): 0 Nenhum, 1 Ato Cooperado, 2 Estimativa, 3
     # Microempresa Municipal, 4 Notário ou Registrador, 5 Profissional Autônomo, 6 Sociedade de
     # Profissionais. Null means none.

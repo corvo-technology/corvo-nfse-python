@@ -29,6 +29,9 @@ class DpsSequences:
     async def set(self, company_id: str, params: DpsSequenceSetParams) -> Result[DpsSequence]:
         """Continue the DPS numbering from the last note issued elsewhere.
 
+        ``series`` (1 to 99999) changes only before the company reserves its first DPS number
+        (``ERROR_DPS_SERIES_LOCKED``).
+
         Error ``DPS_NUMBER_BELOW_CURRENT`` when the number is lower than the current one.
         """
         return await self._t.request(

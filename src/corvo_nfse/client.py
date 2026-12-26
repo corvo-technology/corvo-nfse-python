@@ -26,10 +26,13 @@ from .resources import (
     Integrations,
     InvoicePackage,
     Invoices,
+    MeiLimits,
+    NfeMarketplaces,
     Plans,
     Schedules,
     ServiceFavorites,
     ServiceTaxProfiles,
+    Settings,
     Webhooks,
 )
 from .transport import DEFAULT_BASE_URL, DEFAULT_PREFIX, DEFAULT_TIMEOUT, Transport, is_private_host
@@ -103,10 +106,13 @@ class Corvo:
         self.integrations = Integrations(t)
         self.invoice_package = InvoicePackage(t)
         self.invoices = Invoices(t)
+        self.mei_limit = MeiLimits(t)
+        self.nfe_marketplaces = NfeMarketplaces(t)
         self.plans = Plans(t)
         self.schedules = Schedules(t)
         self.service_favorites = ServiceFavorites(t)
         self.service_tax_profiles = ServiceTaxProfiles(t)
+        self.settings = Settings(t)
         self.webhooks = Webhooks(t)
 
     @property

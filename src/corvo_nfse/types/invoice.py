@@ -135,6 +135,13 @@ NfeSettings = models.NfeSettings
 NfeSettingsUpdateParams = models.UpdateCompanyNfeSettings
 NfeReadiness = models.NfeReadiness
 NfeError = models.NfeError
+InvoiceForeignTrade = models.ForeignTrade
+InvoiceRequester = models.InvoiceRequester
+MeiLimitWarning = models.MeiLimitWarning
+NfeIntermediary = models.NfeIntermediary
+NfeMarketplace = models.NfeMarketplace
+NfeMarketplaceSaveParams = models.SaveNfeMarketplace
+SigningCertificate = models.SigningCertificate
 InvoiceSummary = models.InvoiceSummary
 ProductCalculateParams = models.ProductCalculateRequest
 #: Body of ``invoices.calculate()``: an NFS-e (``CreateInvoice``) or an NF-e / NFC-e.
