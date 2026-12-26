@@ -7,6 +7,7 @@ from . import models
 SavedCustomer = models.SavedCustomer
 CustomerUpdateParams = models.UpdateCustomer
 CnpjProfile = models.CnpjProfile
+SavedForeignCustomer = models.SavedForeignCustomer
 
 Schedule = models.Schedule
 ScheduleRun = models.ScheduleRun

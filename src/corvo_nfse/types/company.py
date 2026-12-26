@@ -26,14 +26,25 @@ ServiceTaxProfileUpdateParams = models.UpdateServiceTaxProfile
 ServiceFavorite = models.ServiceFavorite
 ServiceFavoriteCreateParams = models.CreateServiceFavorite
 ServiceFavoriteKind = Literal["service", "product"]
+#: Known values of ``proxyStatus``; the API may add more.
+ProxyStatus = Literal["unknown", "ok", "problem"]
 AccountantSettings = models.AccountantSettings
 AccountantSettingsUpdate = models.AccountantSettingsUpdate
 AccountantSettingsUpdateParams = models.UpdateAccountantPackage
 AccountantSend = models.AccountantSend
 AccountantSendResult = models.AccountantSendResult
 AccountantSendParams = models.SendAccountantPackage
+ApproximateTaxRates = models.ApproximateTaxRates
+CompanyBatchItem = models.CompanyBatchItem
+CompanyBatchParams = models.CreateCompaniesBatch
+CompanyBatchResult = models.CompanyBatchResult
+MeiLimit = models.MeiLimit
+MeiManualRevenueParams = models.SetMeiManualRevenue
+Settings = models.Settings
+SettingsUpdateParams = models.UpdateTenantSettings
 
 
 class CompanyListParams(TypedDict, total=False):
     limit: int
     cursor: str
+    proxy_status: str

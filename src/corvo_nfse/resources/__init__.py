@@ -15,9 +15,12 @@ from .imports import Imports
 from .integrations import IntegrationConnections, IntegrationOperations, Integrations
 from .invoice_package import InvoicePackage
 from .invoices import Invoices
+from .mei_limit import MeiLimits
+from .nfe_marketplaces import NfeMarketplaces
 from .plans import Plans
 from .schedules import Schedules
 from .service_favorites import ServiceFavorites
+from .settings import Settings
 from .webhooks import Deliveries, Webhooks
 
 __all__ = [
@@ -39,9 +42,12 @@ __all__ = [
     "Integrations",
     "InvoicePackage",
     "Invoices",
+    "MeiLimits",
+    "NfeMarketplaces",
     "Plans",
     "Schedules",
     "ServiceFavorites",
     "ServiceTaxProfiles",
+    "Settings",
     "Webhooks",
 ]

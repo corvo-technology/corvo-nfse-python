@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.0
+
+Follows the public API contract 0.6.0 ([openapi.json](https://corvo.tech/openapi.json), 123 operations), including its "Unreleased" additions.
+
+### Added
+
+- 12 operations: `companies.create_batch`; `certificates.list_office` (and `iterate_office`), `upload_office`, `replace_office`, `remove_office`; `settings.get` and `update`; `mei_limit.get` and `set_manual_revenue`; `nfe_marketplaces.list`, `save` and `remove`.
+- `companies.list/iterate(proxy_status=)`.
+- New fields. NF-e: `indPres`, `intermediary`. Service: `foreignTrade`. Company: `certificateId`, `dpsSeries`, `openingDate`, `proxyStatus`, `proxyCheckedAt`, `proxyLastError`. Certificate: `purpose`. Invoice: `certificate`, `authorizedBy`, `warnings` (MEI limit). Saved customer: `id`, `foreign`. `InvoiceSummary`: `customerName`, `description`, `itemCount`, `scheduledFor`, `portalFlag`, `errorCode`, `errorMessage`. Integration operation detail: `remembersCustomer`. Service tax profile: `approximateTaxRates`, `pisCofinsCst`. Fiscal profile: `simplesApuracao` `ISS_MUNICIPAL`. DPS sequence: `series`.
+- Customers are found by alphanumeric CNPJ or by `id` (customer abroad) in the same `tax_id` argument.
+
+### Changed (type annotations only)
+
+Run mypy after upgrading; the wire behaviour did not change for existing calls.
+
+- `Certificate.companyId` and `SavedCustomer.taxId` are `Optional` (office certificate; customer abroad).
+- `DpsSequenceSetParams.lastNumber` is optional (`series` can be sent alone).
+- Responses have new required keys (for example `Company.certificateId`, `SavedCustomer.id`): test doubles typed with these models need them.
+- `InvoiceCustomer.address` also accepts the looser `models.InvoiceCustomerAddress`; the `InvoiceCustomerAddress` exported by `corvo_nfse` is unchanged.
+
 ## 0.4.0
 
 Follows the public API contract 0.4.0 ([openapi.json](https://corvo.tech/openapi.json), 111 operations).
