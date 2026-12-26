@@ -1,4 +1,4 @@
-"""Wire-format types mirroring the Corvo NFS-e API contract (0.6.0).
+"""Wire-format types mirroring the Corvo NFS-e API contract (0.7.0).
 
 The full, generated set of models is in :mod:`corvo_nfse.types.models`.
 """
@@ -191,11 +191,19 @@ from .webhook import (
     WebhookDeliveryListParams,
     WebhookDeliveryStats,
     WebhookEvent,
+    WebhookEventEnvelope,
     WebhookEvents,
     WebhookListParams,
     WebhookRetried,
     WebhookTestResult,
     WebhookWithSecret,
+)
+from .workspace import (
+    Workspace,
+    WorkspaceCreateParams,
+    WorkspaceUpdateParams,
+    WorkspaceUsageReport,
+    WorkspaceUsageRow,
 )
 
 __all__ = [
@@ -369,10 +377,16 @@ __all__ = [
     "WebhookDeliveryListParams",
     "WebhookDeliveryStats",
     "WebhookEvent",
+    "WebhookEventEnvelope",
     "WebhookEvents",
     "WebhookListParams",
     "WebhookRetried",
     "WebhookTestResult",
     "WebhookWithSecret",
+    "Workspace",
+    "WorkspaceCreateParams",
+    "WorkspaceUpdateParams",
+    "WorkspaceUsageReport",
+    "WorkspaceUsageRow",
     "models",
 ]

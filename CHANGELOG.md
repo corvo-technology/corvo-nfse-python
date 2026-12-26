@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0
+
+Follows the public API contract 0.7.0 ([`spec/openapi.json`](spec/openapi.json), 128 operations). It needs an API that serves that contract.
+
+### Added
+
+- `corvo.workspaces`: `create` (with `idempotency_key`), `list` and `iterate` (`external_id`), `get`, `update`, `usage`.
+- `Corvo-Workspace` header: `Corvo(workspace_id=)`, `corvo.with_workspace(id)` and a `workspace_id=` keyword on every operation whose contract lists it. The per-call value wins.
+- Types `Workspace`, `WorkspaceCreateParams`, `WorkspaceUpdateParams`, `WorkspaceUsageReport`, `WorkspaceUsageRow` and `WebhookEventEnvelope` (the webhook body, with the optional `workspaceId`). `WebhookDelivery` gains the optional `workspaceId`.
+- New values: `QuotaStatus.reason` `workspace_limit_reached` and the key `shared`; `CreditTransaction.source` `shared`.
+- New error codes, delivered in `error.code`: `ERROR_WORKSPACE_NOT_FOUND`, `ERROR_WORKSPACE_KEY_NOT_ALLOWED`, `ERROR_WORKSPACE_HEADER_NOT_ALLOWED`, `ERROR_WORKSPACE_PLAN_REQUIRED`, `ERROR_WORKSPACE_PLAN_SHARED`, `ERROR_WORKSPACE_EXTERNAL_ID_TAKEN`, `ERROR_WORKSPACE_PENDING_DELETION`, `ERROR_WORKSPACE_LIMIT_REACHED`, `ERROR_WORKSPACE_SHARING_UNAVAILABLE` and `ERROR_ACCOUNT_DELETION_PENDING`.
+
+### Changed (type annotations only)
+
+- `WebhookDelivery.payload` is `models.WebhookEvent` (a `TypedDict`) instead of `Dict[str, Any]`. The value is the same; run mypy if you pass it where a `dict` is expected.
+
+### Breaking
+
+None at runtime.
+
 ## 0.6.0
 
 Follows the public API contract 0.6.0 ([openapi.json](https://corvo.tech/openapi.json), 123 operations), including its "Unreleased" additions.

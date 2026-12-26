@@ -407,6 +407,20 @@ CASES: Dict[str, Tuple[Call, Dict[str, str]]] = {
         lambda c: c.webhooks.deliveries.stats(hours=2, environment="live"),
         {},
     ),
+    "workspaces_create": (
+        lambda c: c.workspaces.create({"name": "Cliente Exemplo"}, idempotency_key="k1"),
+        {},
+    ),
+    "workspaces_list": (
+        lambda c: c.workspaces.list(external_id="cliente-1", limit=1, cursor="x"),
+        {},
+    ),
+    "workspaces_get": (lambda c: c.workspaces.get("ws_1"), {"id": "ws_1"}),
+    "workspaces_update": (
+        lambda c: c.workspaces.update("ws_1", {"monthlyLimit": None}),
+        {"id": "ws_1"},
+    ),
+    "workspaces_usage": (lambda c: c.workspaces.usage(), {}),
 }
 
 
@@ -437,8 +451,8 @@ OPERATIONS = _operations()
 
 
 def test_contract_is_the_expected_version() -> None:
-    assert SPEC["info"]["version"] == "0.6.0"
-    assert len(OPERATIONS) == 123
+    assert SPEC["info"]["version"] == "0.7.0"
+    assert len(OPERATIONS) == 128
 
 
 def test_webhook_events_match_the_contract() -> None:
@@ -476,3 +490,47 @@ async def test_each_operation_hits_the_contract_route() -> None:
             assert set(queries) <= sent, f"{operation_id}: query never sent {set(queries) - sent}"
             if idempotent:
                 assert request.headers.get("Idempotency-Key") == "k1", operation_id
+
+
+def _takes_workspace_header() -> Dict[str, bool]:
+    ref = "#/components/parameters/CorvoWorkspace"
+    return {
+        op["operationId"]: any(p.get("$ref") == ref for p in op.get("parameters", []))
+        for item in SPEC["paths"].values()
+        for method, op in item.items()
+        if method in ("get", "post", "put", "patch", "delete")
+    }
+
+
+class _PerCall:
+    """Wraps a client so that the method a case calls also gets ``workspace_id=``."""
+
+    def __init__(self, target: Any, workspace_id: str) -> None:
+        self._target = target
+        self._workspace_id = workspace_id
+
+    def __getattr__(self, name: str) -> _PerCall:
+        return _PerCall(getattr(self._target, name), self._workspace_id)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self._target(*args, **kwargs, workspace_id=self._workspace_id)
+
+
+@respx.mock
+async def test_workspace_header_is_sent_exactly_where_the_contract_lists_it() -> None:
+    route = respx.route().mock(return_value=httpx.Response(200, json={"data": None}))
+    listed = _takes_workspace_header()
+    assert sum(listed.values()) == 120
+    async with Corvo(api_key=API_KEY, base_url=BASE_URL, workspace_id="ws_client") as corvo:
+        for operation_id, (call, _) in CASES.items():
+            await call(corvo)
+            sent = route.calls.last.request.headers.get("Corvo-Workspace")
+            assert sent == ("ws_client" if listed[operation_id] else None), operation_id
+            if listed[operation_id]:
+                await call(_PerCall(corvo, "ws_call"))  # type: ignore[arg-type]
+                sent = route.calls.last.request.headers.get("Corvo-Workspace")
+                assert sent == "ws_call", operation_id
+    async with Corvo(api_key=API_KEY, base_url=BASE_URL) as corvo:
+        for operation_id, (call, _) in CASES.items():
+            await call(corvo)
+            assert "Corvo-Workspace" not in route.calls.last.request.headers, operation_id

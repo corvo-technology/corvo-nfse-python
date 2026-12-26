@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from ..error import Result
 from ..transport import Transport, seg
@@ -15,18 +15,33 @@ class NfeMarketplaces:
     def __init__(self, transport: Transport) -> None:
         self._t = transport
 
-    async def list(self, company_id: str) -> Result[List[NfeMarketplace]]:
-        return await self._t.request("GET", f"/companies/{seg(company_id)}/nfe-marketplaces")
+    async def list(
+        self, company_id: str, *, workspace_id: Optional[str] = None
+    ) -> Result[List[NfeMarketplace]]:
+        return await self._t.request(
+            "GET", f"/companies/{seg(company_id)}/nfe-marketplaces", workspace_id=workspace_id
+        )
 
     async def save(
-        self, company_id: str, params: NfeMarketplaceSaveParams
+        self,
+        company_id: str,
+        params: NfeMarketplaceSaveParams,
+        *,
+        workspace_id: Optional[str] = None,
     ) -> Result[NfeMarketplace]:
         """Save a marketplace; the same CNPJ updates the saved one (up to 30 per company)."""
         return await self._t.request(
-            "POST", f"/companies/{seg(company_id)}/nfe-marketplaces", json=params
+            "POST",
+            f"/companies/{seg(company_id)}/nfe-marketplaces",
+            json=params,
+            workspace_id=workspace_id,
         )
 
-    async def remove(self, company_id: str, marketplace_id: str) -> Result[Dict[str, bool]]:
+    async def remove(
+        self, company_id: str, marketplace_id: str, *, workspace_id: Optional[str] = None
+    ) -> Result[Dict[str, bool]]:
         return await self._t.request(
-            "DELETE", f"/companies/{seg(company_id)}/nfe-marketplaces/{seg(marketplace_id)}"
+            "DELETE",
+            f"/companies/{seg(company_id)}/nfe-marketplaces/{seg(marketplace_id)}",
+            workspace_id=workspace_id,
         )

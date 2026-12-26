@@ -22,6 +22,7 @@ from .schedules import Schedules
 from .service_favorites import ServiceFavorites
 from .settings import Settings
 from .webhooks import Deliveries, Webhooks
+from .workspaces import Workspaces
 
 __all__ = [
     "AccountantPackage",
@@ -50,4 +51,5 @@ __all__ = [
     "ServiceTaxProfiles",
     "Settings",
     "Webhooks",
+    "Workspaces",
 ]

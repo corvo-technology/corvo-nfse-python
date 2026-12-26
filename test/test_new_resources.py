@@ -31,7 +31,7 @@ def _page(items: list, next_cursor: str | None = None) -> httpx.Response:
 def test_version_matches_pyproject() -> None:
     text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
     assert f'version = "{VERSION}"' in text
-    assert VERSION == "0.6.0"
+    assert VERSION == "0.7.0"
 
 
 @respx.mock
